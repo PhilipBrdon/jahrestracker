@@ -1,5 +1,6 @@
 'use strict';
 {
+const VERSION = 6; // immer zusammen mit CACHE in sw.js erhöhen
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
@@ -479,6 +480,15 @@ ol.addEventListener('keydown', e => {
 addEventListener('storage', e => { if (e.key === SCHLUESSEL) { daten = lesen(); zeichnen(); } });
 
 zeichnen();
+$('version').textContent = `Version ${VERSION}`;
+// Nach einem Update einmal Bescheid geben, beim allerersten Start nicht.
+try {
+  const k = SCHLUESSEL + '-version', alt = localStorage.getItem(k);
+  if (alt !== String(VERSION)) {
+    localStorage.setItem(k, VERSION);
+    if (alt || daten.eintraege.length) melden(`Neue Version ${VERSION} ist da.`);
+  }
+} catch {}
 navigator.storage?.persist?.().catch(() => {});
 if ('serviceWorker' in navigator) {
   // Neue Fassung sofort zeigen, bei offener Eingabe erst nach dem Schließen.
