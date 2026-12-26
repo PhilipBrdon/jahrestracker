@@ -1,6 +1,6 @@
 'use strict';
 {
-const VERSION = 6; // immer zusammen mit CACHE in sw.js erhöhen
+const VERSION = 7; // immer zusammen mit CACHE in sw.js erhöhen
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
@@ -60,7 +60,8 @@ function schreiben() {
 }
 
 let daten = lesen();
-let ansicht = 'liste', jahr = jetztJahr(), art = 'alle', rang = 'top', bearbeiten = false;
+let ansicht = 'liste', jahr = jetztJahr(), art = 'alle', rang = 'top';
+let modus = null; // 'eigen' oder 'note', null: eigene Liste zeigen, sobald es eine gibt
 
 function aendern(fn, n = 1) {
   fn();
@@ -74,29 +75,28 @@ const imJahr = (j = jahr, a = art) => daten.eintraege.filter(e => e.jahr === j &
 
 /* ---------- Ranglisten ---------- */
 
-const rangKey = (k = rang) => `${jahr}|${art}|${k}`;
-const manuell = k => {
-  const r = daten.raenge[rangKey(k)];
-  if (!r) return null;
-  const pool = new Map(imJahr().map(e => [e.id, e]));
-  return r.ids.map(i => pool.get(i)).filter(Boolean);
-};
+// Zwei Listen nebeneinander: die eigene (daten.raenge) und die reine Rechnung nach Bewertung.
+const rangKey = () => `${jahr}|${art}|${rang}`;
+const eigeneGibtEs = () => !!daten.raenge[rangKey()];
+const zeigtEigene = () => modus ? modus === 'eigen' : eigeneGibtEs();
 
-function rangliste(k = rang) {
-  const eigene = manuell(k);
-  if (eigene) return eigene;
-  const andere = manuell(k === 'top' ? 'flop' : 'top');
-  const belegt = new Set((andere || []).map(e => e.id));
-  const rest = imJahr().filter(e => e.note && !belegt.has(e.id))
-    .sort((a, b) => b.note - a.note || a.titel.localeCompare(b.titel, 'de'));
-  // Unter 20 Bewertungen wird geteilt, damit nichts zugleich Top und Flop ist.
-  const halb = k === 'top' ? Math.ceil(rest.length / 2) : Math.floor(rest.length / 2);
-  const n = Math.min(PLAETZE, andere ? rest.length : halb);
-  if (!n) return [];
-  return k === 'top' ? rest.slice(0, n) : rest.slice(-n).reverse();
+function eigeneListe() {
+  const pool = new Map(imJahr().map(e => [e.id, e]));
+  return (daten.raenge[rangKey()]?.ids || []).map(i => pool.get(i)).filter(Boolean);
 }
 
-const rangSetzen = ids => aendern(() => { daten.raenge[rangKey()] = { ids: ids.slice(0, PLAETZE), stand: Date.now() }; });
+function nachBewertung() {
+  const alle = imJahr().filter(e => e.note).sort((a, b) => b.note - a.note || a.titel.localeCompare(b.titel, 'de'));
+  // Unter 20 Bewertungen wird geteilt, damit nichts zugleich Top und Flop ist.
+  const n = Math.min(PLAETZE, rang === 'top' ? Math.ceil(alle.length / 2) : Math.floor(alle.length / 2));
+  if (!n) return [];
+  return rang === 'top' ? alle.slice(0, n) : alle.slice(-n).reverse();
+}
+
+const rangliste = () => zeigtEigene() ? eigeneListe() : nachBewertung();
+const rangSetzen = ids => { modus = 'eigen'; aendern(() => { daten.raenge[rangKey()] = { ids: ids.slice(0, PLAETZE), stand: Date.now() }; }); };
+// Nimmt eine Änderung an genau dieser Liste zurück, auch wenn inzwischen eine andere offen ist.
+const rangZurueck = () => { const k = rangKey(), alt = daten.raenge[k]; return () => aendern(() => { daten.raenge[k] = alt; }); };
 
 /* ---------- Anzeige ---------- */
 
@@ -148,24 +148,28 @@ function zeichneListe() {
 }
 
 function zeichneRang() {
-  const liste = rangliste(), eigen = !!daten.raenge[rangKey()], bewertet = imJahr().filter(e => e.note).length;
+  const eigen = zeigtEigene(), da = eigeneGibtEs(), liste = rangliste(), alle = imJahr();
+  const bewertet = alle.filter(e => e.note).length, k = rang === 'top' ? 'Top 10' : 'Flop 10';
+  document.querySelectorAll('[data-modus]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.modus === 'eigen') === eigen));
   $('rangTitel').textContent = rangName();
-  const neue = eigen ? imJahr().filter(e => e.erstellt > daten.raenge[rangKey()].stand).length : 0;
+  const neue = da ? alle.filter(e => e.erstellt > daten.raenge[rangKey()].stand).length : 0;
   $('rangHinweis').textContent =
-    eigen ? 'Von dir angepasst.' + (neue ? ` Seitdem ${neue === 1 ? 'kam 1 Eintrag' : `kamen ${neue} Einträge`} dazu.` : '')
-    : !bewertet ? 'Sobald du Einträge bewertest, entsteht hier deine Liste.'
-    : bewertet < 2 * PLAETZE ? `Nach Bewertung sortiert. Ab ${2 * PLAETZE} bewerteten Einträgen sind Top und Flop voll, bisher sind es ${bewertet}.`
-    : 'Nach Bewertung sortiert. Bei Gleichstand entscheidest du über „Anpassen“.';
-  $('rangliste').innerHTML = liste.map((e, i) => `<li data-id="${esc(e.id)}"><span class="platz ${e.art}">${i + 1}</span><span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}${bearbeiten ? `<span class="aktion"><button data-weg aria-label="${esc(e.titel)} entfernen">×</button><button class="griff" aria-label="${esc(e.titel)} verschieben, Pfeiltasten hoch und runter">≡</button></span>` : ''}</li>`).join('');
-  $('anpassen').textContent = bearbeiten ? 'Fertig' : 'Anpassen';
-  $('anpassen').hidden = !imJahr().length;
-  $('rangTeilen').hidden = !liste.length || bearbeiten;
-  $('rangNeu').hidden = !eigen;
-  $('kandidatenBlock').hidden = !bearbeiten;
-  if (!bearbeiten) return;
+    !alle.length ? 'Sobald du Einträge anlegst, kannst du hier deine Liste bauen.'
+    : eigen ? (!da ? `Hier legst du deine ${k} selbst fest, unabhängig von der Bewertung.`
+      : 'Zieh am Griff ≡, um die Reihenfolge zu ändern.' + (neue ? ` Seit der letzten Änderung ${neue === 1 ? 'kam 1 Eintrag' : `kamen ${neue} Einträge`} dazu.` : ''))
+    : !bewertet ? 'Sobald du Einträge bewertest, entsteht hier eine Liste.'
+    : (bewertet < 2 * PLAETZE ? `Ab ${2 * PLAETZE} bewerteten Einträgen sind Top und Flop voll, bisher sind es ${bewertet}. ` : '') + 'Bei gleicher Bewertung gilt das Alphabet.';
+  $('rangliste').innerHTML = liste.map((e, i) => `<li data-id="${esc(e.id)}"><span class="platz ${e.art}">${i + 1}</span><span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}${eigen ? `<span class="aktion"><button data-weg aria-label="${esc(e.titel)} entfernen">×</button><button class="griff" aria-label="${esc(e.titel)} verschieben, Pfeiltasten hoch und runter">≡</button></span>` : ''}</li>`).join('');
+  $('rangStart').hidden = !eigen || da || !alle.length;
+  $('ausBewertung').hidden = !bewertet;
+  $('rangTeilen').hidden = !liste.length;
+  $('rangWeg').hidden = !eigen || !da;
+  $('kandidatenBlock').hidden = !eigen || !da;
+  if (!eigen || !da) return;
   const drin = new Set(liste.map(e => e.id));
-  const rest = imJahr().filter(e => !drin.has(e.id)).sort((a, b) => rang === 'top' ? (b.note || 0) - (a.note || 0) : (a.note || 11) - (b.note || 11));
-  $('kandidaten').innerHTML = liste.length >= PLAETZE ? `<li class="leer">Die Liste ist voll. Entferne zuerst einen Platz.</li>`
+  const rest = alle.filter(e => !drin.has(e.id)).sort((a, b) => (rang === 'top' ? (b.note || 0) - (a.note || 0) : (a.note || 11) - (b.note || 11)) || a.titel.localeCompare(b.titel, 'de'));
+  $('kandidatenTitel').textContent = liste.length >= PLAETZE ? 'Alle 10 Plätze sind belegt' : `Antippen für Platz ${liste.length + 1}`;
+  $('kandidaten').innerHTML = liste.length >= PLAETZE ? '<li class="leer">Entferne einen Titel mit ×, um einen anderen aufzunehmen.</li>'
     : rest.map(e => `<li><button class="zeile" data-dazu="${esc(e.id)}"><i class="${e.art}"></i><span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}</button></li>`).join('') || '<li class="leer">Keine weiteren Einträge.</li>';
 }
 
@@ -410,13 +414,13 @@ $('ladeMischen').onclick = () => {
 /* ---------- Bedienung ---------- */
 
 $('podest').innerHTML = Object.entries(ARTEN).map(([k, a]) => `<button class="${k}" data-art="${k}"><b></b><span>${a.viele}</span></button>`).join('');
-$('podest').onclick = e => { const a = e.target.closest('button')?.dataset.art; if (a) { art = art === a ? 'alle' : a; bearbeiten = false; zeichnen(); } };
-$('alle').onclick = () => { art = 'alle'; bearbeiten = false; zeichnen(); };
-const zuJahr = j => { jahr = j; bearbeiten = false; zeichnen(); };
+$('podest').onclick = e => { const a = e.target.closest('button')?.dataset.art; if (a) { art = art === a ? 'alle' : a; zeichnen(); } };
+$('alle').onclick = () => { art = 'alle'; zeichnen(); };
+const zuJahr = j => { jahr = j; zeichnen(); };
 $('jahrZurueck').onclick = () => zuJahr(jahr - 1);
 $('jahrVor').onclick = () => zuJahr(jahr + 1);
 $('neu').onclick = () => bogenOeffnen(null);
-document.querySelectorAll('[data-ansicht]').forEach(b => b.onclick = () => { ansicht = b.dataset.ansicht; rang = b.dataset.rang || rang; bearbeiten = false; zeichnen(); scrollTo(0, 0); });
+document.querySelectorAll('[data-ansicht]').forEach(b => b.onclick = () => { ansicht = b.dataset.ansicht; rang = b.dataset.rang || rang; zeichnen(); scrollTo(0, 0); });
 document.querySelectorAll('[data-zu]').forEach(b => b.onclick = () => b.closest('dialog').close());
 $('suche').oninput = zeichneListe;
 $('sortierung').onchange = zeichneListe;
@@ -426,11 +430,13 @@ $('liste').onclick = e => {
   else if (b.dataset.jahr) zuJahr(+b.dataset.jahr);
   else sammelOeffnen();
 };
-$('anpassen').onclick = () => { bearbeiten = !bearbeiten; zeichnen(); };
-$('rangNeu').onclick = () => {
-  const k = rangKey(), alt = daten.raenge[k];
-  aendern(() => { delete daten.raenge[k]; });
-  melden('Wieder nach Bewertung sortiert.', () => aendern(() => { daten.raenge[k] = alt; }));
+document.querySelectorAll('[data-modus]').forEach(b => b.onclick = () => { modus = b.dataset.modus; zeichnen(); });
+$('ausBewertung').onclick = () => rangSetzen(nachBewertung().map(e => e.id));
+$('leerAnfangen').onclick = () => rangSetzen([]);
+$('rangWeg').onclick = () => {
+  const zurueck = rangZurueck();
+  aendern(() => { delete daten.raenge[rangKey()]; });
+  melden('Deine Liste ist gelöscht.', zurueck);
 };
 $('kandidaten').onclick = e => { const id = e.target.closest('button')?.dataset.dazu; if (id) rangSetzen([...rangliste().map(x => x.id), id]); };
 $('rangTeilen').onclick = async () => {
@@ -444,7 +450,12 @@ $('rangTeilen').onclick = async () => {
 // Reihenfolge ändern: am Griff ziehen oder Pfeiltasten.
 const ol = $('rangliste');
 const idsAusDom = () => [...ol.children].map(l => l.dataset.id);
-ol.onclick = e => { if ('weg' in e.target.dataset) { const id = e.target.closest('li').dataset.id; rangSetzen(rangliste().map(x => x.id).filter(x => x !== id)); } };
+ol.onclick = e => {
+  if (!('weg' in e.target.dataset)) return;
+  const id = e.target.closest('li').dataset.id, zurueck = rangZurueck();
+  rangSetzen(idsAusDom().filter(x => x !== id));
+  melden('Aus der Liste entfernt.', zurueck);
+};
 ol.addEventListener('pointerdown', e => {
   if (!e.target.classList.contains('griff')) return;
   e.preventDefault();

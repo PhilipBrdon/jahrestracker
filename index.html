@@ -44,16 +44,23 @@
 
   <section id="ansicht-rang" hidden>
     <h2 id="rangTitel"></h2>
-    <p id="rangHinweis" class="leise"></p>
-    <ol id="rangliste" class="rangliste"></ol>
-    <div class="knoepfe">
-      <button id="anpassen"></button>
-      <button id="rangTeilen">Liste teilen</button>
-      <button id="rangNeu">Wieder nach Bewertung</button>
+    <div class="umschalter" role="group" aria-label="Art der Liste">
+      <button data-modus="eigen">Meine Liste</button>
+      <button data-modus="note">Nach Bewertung</button>
     </div>
+    <p id="rangHinweis" class="leise"></p>
+    <div id="rangStart" class="knoepfe">
+      <button id="ausBewertung" class="voll">Mit Bewertungen starten</button>
+      <button id="leerAnfangen">Leer anfangen</button>
+    </div>
+    <ol id="rangliste" class="rangliste"></ol>
     <div id="kandidatenBlock" hidden>
-      <h3>Hinzufügen</h3>
+      <h3 id="kandidatenTitel"></h3>
       <ul id="kandidaten" class="liste"></ul>
+    </div>
+    <div class="knoepfe">
+      <button id="rangTeilen">Liste teilen</button>
+      <button id="rangWeg">Meine Liste löschen</button>
     </div>
   </section>
 
