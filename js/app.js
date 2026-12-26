@@ -118,7 +118,7 @@ function zeichnen() {
   });
   for (const v of ['liste', 'rang', 'daten']) $('ansicht-' + v).hidden = v !== ansicht;
   $('kopf').hidden = ansicht === 'daten';
-  document.querySelectorAll('[data-ansicht]').forEach(b => b.dataset.ansicht === ansicht ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  document.querySelectorAll('[data-ansicht]').forEach(b => b.dataset.ansicht === ansicht && (b.dataset.rang || rang) === rang ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('punkt').hidden = !backupFaellig();
   ({ liste: zeichneListe, rang: zeichneRang, daten: zeichneDaten })[ansicht]();
 }
@@ -148,7 +148,6 @@ function zeichneListe() {
 
 function zeichneRang() {
   const liste = rangliste(), eigen = !!daten.raenge[rangKey()], bewertet = imJahr().filter(e => e.note).length;
-  document.querySelectorAll('[data-rang]').forEach(b => b.setAttribute('aria-pressed', b.dataset.rang === rang));
   $('rangTitel').textContent = rangName();
   const neue = eigen ? imJahr().filter(e => e.erstellt > daten.raenge[rangKey()].stand).length : 0;
   $('rangHinweis').textContent =
@@ -416,7 +415,7 @@ const zuJahr = j => { jahr = j; bearbeiten = false; zeichnen(); };
 $('jahrZurueck').onclick = () => zuJahr(jahr - 1);
 $('jahrVor').onclick = () => zuJahr(jahr + 1);
 $('neu').onclick = () => bogenOeffnen(null);
-document.querySelectorAll('[data-ansicht]').forEach(b => b.onclick = () => { ansicht = b.dataset.ansicht; bearbeiten = false; zeichnen(); scrollTo(0, 0); });
+document.querySelectorAll('[data-ansicht]').forEach(b => b.onclick = () => { ansicht = b.dataset.ansicht; rang = b.dataset.rang || rang; bearbeiten = false; zeichnen(); scrollTo(0, 0); });
 document.querySelectorAll('[data-zu]').forEach(b => b.onclick = () => b.closest('dialog').close());
 $('suche').oninput = zeichneListe;
 $('sortierung').onchange = zeichneListe;
@@ -426,7 +425,6 @@ $('liste').onclick = e => {
   else if (b.dataset.jahr) zuJahr(+b.dataset.jahr);
   else sammelOeffnen();
 };
-document.querySelectorAll('[data-rang]').forEach(b => b.onclick = () => { rang = b.dataset.rang; bearbeiten = false; zeichnen(); });
 $('anpassen').onclick = () => { bearbeiten = !bearbeiten; zeichnen(); };
 $('rangNeu').onclick = () => {
   const k = rangKey(), alt = daten.raenge[k];

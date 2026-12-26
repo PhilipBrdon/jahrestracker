@@ -1,6 +1,6 @@
 // Hält die App offline verfügbar. Einträge liegen nicht hier, sondern im localStorage.
 const PREFIX = 'jahrestracker-';
-const CACHE = PREFIX + 'v4';
+const CACHE = PREFIX + 'v5';
 const FILES = ['./', 'index.html', 'js/app.js', 'css/style.css', 'schrift.woff2', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

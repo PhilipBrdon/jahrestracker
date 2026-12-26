@@ -43,10 +43,6 @@
   </section>
 
   <section id="ansicht-rang" hidden>
-    <div class="umschalter" role="group" aria-label="Rangliste">
-      <button data-rang="top">Top 10</button>
-      <button data-rang="flop">Flop 10</button>
-    </div>
     <h2 id="rangTitel"></h2>
     <p id="rangHinweis" class="leise"></p>
     <ol id="rangliste" class="rangliste"></ol>
@@ -82,8 +78,9 @@
 
 <nav aria-label="Hauptnavigation">
   <button data-ansicht="liste">Liste</button>
-  <button id="neu" class="plus" aria-label="Neuer Eintrag">+</button>
-  <button data-ansicht="rang">Top &amp; Flop</button>
+  <button data-ansicht="rang" data-rang="top">Top 10</button>
+  <button id="neu" class="plus" aria-label="Neuer Eintrag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20"/></svg></button>
+  <button data-ansicht="rang" data-rang="flop">Flop 10</button>
   <button data-ansicht="daten">Backup<i id="punkt" hidden></i></button>
 </nav>
 
