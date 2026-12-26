@@ -44,7 +44,7 @@
 
   <section id="ansicht-rang" hidden>
     <h2 id="rangTitel"></h2>
-    <div class="umschalter" role="group" aria-label="Art der Liste">
+    <div class="umschalter" id="modus" role="group" aria-label="Art der Liste">
       <button data-modus="eigen">Meine Liste</button>
       <button data-modus="note">Nach Bewertung</button>
     </div>
@@ -90,6 +90,7 @@
   <button id="neu" class="plus" aria-label="Neuer Eintrag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20"/></svg></button>
   <button data-ansicht="rang" data-rang="flop">Flop 10</button>
   <button data-ansicht="daten">Backup<i id="punkt" hidden></i></button>
+  <span id="strich" aria-hidden="true"></span>
 </nav>
 
 <dialog id="bogen" aria-labelledby="bogenTitel">

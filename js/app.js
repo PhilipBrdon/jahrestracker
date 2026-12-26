@@ -1,6 +1,6 @@
 'use strict';
 {
-const VERSION = 7; // immer zusammen mit CACHE in sw.js erhöhen
+const VERSION = 8; // immer zusammen mit CACHE in sw.js erhöhen
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
@@ -15,6 +15,46 @@ const heute = () => { const d = new Date(); return [d.getFullYear(), d.getMonth(
 const jetztJahr = () => new Date().getFullYear();
 const neueId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const anzahl = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
+
+/* ---------- Bewegung ---------- */
+
+const ruhig = matchMedia('(prefers-reduced-motion: reduce)');
+const SANFT = 'cubic-bezier(.2,.8,.2,1)', FEDER = 'cubic-bezier(.3,1.35,.5,1)';
+const bewegen = (el, von, bis, dauer = 280, extra = {}) => ruhig.matches || !el.animate ? null
+  : el.animate([von, bis], { duration: dauer, easing: SANFT, fill: 'backwards', ...extra });
+
+// Zeichnet eine Liste neu und lässt die Zeilen von der alten an die neue Stelle gleiten.
+function gleiten(liste, zeichneNeu, still) {
+  const zeilen = () => [...liste.children].map(li => [li, li.dataset.id || li.firstElementChild?.dataset?.id || li.firstElementChild?.dataset?.dazu]).filter(z => z[1]);
+  const vorher = new Map(still || ruhig.matches ? [] : zeilen().map(([li, id]) => [id, li.getBoundingClientRect().top]));
+  zeichneNeu();
+  if (still || ruhig.matches) return;
+  // Erst alles messen, dann bewegen.
+  const plan = zeilen().map(([li, id]) => [li, vorher.get(id), li.getBoundingClientRect().top]);
+  let neu = 0;
+  for (const [li, alt, top] of plan) {
+    if (alt === undefined) {
+      if (top < innerHeight) bewegen(li, { opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }, 300, { delay: Math.min(neu++, 10) * 25 });
+    } else if (Math.abs(alt - top) > 1 && (top < innerHeight || alt < innerHeight)) {
+      bewegen(li, { transform: `translateY(${alt - top}px)` }, { transform: 'none' }, 340);
+    }
+  }
+}
+
+function auf(d) {
+  d.schliesst?.cancel();
+  d.classList.remove('geht');
+  d.showModal();
+  bewegen(d, { transform: 'translateY(100%)' }, { transform: 'none' }, 380);
+}
+function zu(d) {
+  if (!d.open || d.classList.contains('geht')) return;
+  const a = bewegen(d, { transform: 'none' }, { transform: 'translateY(100%)' }, 220, { easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
+  if (!a) { d.close(); return; }
+  d.classList.add('geht');
+  d.schliesst = a;
+  a.onfinish = () => { d.close(); d.classList.remove('geht'); a.cancel(); };
+}
 
 /* ---------- Daten ---------- */
 
@@ -104,27 +144,63 @@ const datumText = e => e.datum ? new Date(e.datum + 'T12:00').toLocaleDateString
 const zusatz = e => [art === 'alle' ? ARTEN[e.art].name : '', datumText(e), e.notiz].filter(Boolean).join(' · ');
 const noteHtml = e => e.note ? `<span class="note">${e.note}</span>` : '<span class="note offen">offen</span>';
 
+const REITER = ['liste', 'top', 'flop', 'daten'];
+let zuletzt = null, still = true; // still: Der ganze Bereich gleitet schon, Zeilen bewegen sich nicht extra
+
 function zeichnen() {
-  $('jahr').textContent = jahr;
+  const reiter = REITER.indexOf(ansicht === 'rang' ? rang : ansicht);
+  const richtung = !zuletzt ? 0 : Math.sign(reiter - zuletzt.reiter || jahr - zuletzt.jahr);
+  still = !zuletzt || richtung !== 0;
+
+  if (zuletzt?.jahr !== jahr) {
+    const alt = String(zuletzt?.jahr ?? ''), r = Math.sign(jahr - (zuletzt?.jahr ?? jahr));
+    $('jahr').setAttribute('aria-label', jahr);
+    $('jahr').innerHTML = [...String(jahr)].map(z => `<span>${z}</span>`).join('');
+    if (r) [...$('jahr').children].forEach((z, i) => { if (z.textContent !== alt[i]) bewegen(z, { opacity: 0, transform: `translateY(${r * 55}%)` }, { opacity: 1, transform: 'none' }, 380, { easing: FEDER }); });
+  }
   $('jahrVor').disabled = jahr >= jetztJahr();
   const mengen = Object.keys(ARTEN).map(a => imJahr(jahr, a).length), max = Math.max(...mengen, 1);
   $('alle').textContent = `Alle ${mengen.reduce((a, b) => a + b)}`;
   $('alle').setAttribute('aria-pressed', art === 'alle');
   Object.keys(ARTEN).forEach((a, i) => {
-    const b = $('podest').children[i];
+    const b = $('podest').children[i], zahl = b.querySelector('b');
     b.style.height = 88 + 78 * mengen[i] / max + 'px';
     b.classList.toggle('blass', art !== 'alle' && art !== a);
     b.setAttribute('aria-pressed', art === a);
-    b.querySelector('b').textContent = mengen[i];
+    if (zuletzt && zahl.textContent !== String(mengen[i])) bewegen(zahl, { transform: 'scale(1.35)' }, { transform: 'none' }, 420, { easing: FEDER });
+    zahl.textContent = mengen[i];
+    if (!zuletzt) bewegen(b, { transform: 'translateY(100%)' }, { transform: 'none' }, 520, { delay: i * 60 });
   });
   for (const v of ['liste', 'rang', 'daten']) $('ansicht-' + v).hidden = v !== ansicht;
   $('kopf').hidden = ansicht === 'daten';
   document.querySelectorAll('[data-ansicht]').forEach(b => b.dataset.ansicht === ansicht && (b.dataset.rang || rang) === rang ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  strichSetzen();
   $('punkt').hidden = !backupFaellig();
   ({ liste: zeichneListe, rang: zeichneRang, daten: zeichneDaten })[ansicht]();
+  if (richtung) bewegen($('ansicht-' + ansicht), { opacity: 0, transform: `translateX(${richtung * 32}px)` }, { opacity: 1, transform: 'none' }, 300);
+  zuletzt = { reiter, jahr };
+  still = false;
 }
 
-function zeichneListe() {
+function strichSetzen() {
+  const b = document.querySelector('nav [aria-current]');
+  $('strich').style.width = b.offsetWidth + 'px';
+  $('strich').style.transform = `translateX(${b.offsetLeft}px)`;
+}
+addEventListener('resize', strichSetzen);
+
+// Schiebt die Markierung eines Umschalters unter den gewählten Knopf.
+function markieren(gruppe, gewaehlt) {
+  [...gruppe.children].forEach((b, i) => {
+    const an = gewaehlt(b);
+    b.setAttribute('aria-pressed', an);
+    if (an) gruppe.style.setProperty('--i', i);
+  });
+  gruppe.style.setProperty('--n', gruppe.children.length);
+}
+
+function zeichneListe() { gleiten($('liste'), listeBauen, still); }
+function listeBauen() {
   const alle = imJahr(), q = $('suche').value.trim().toLocaleLowerCase('de'), s = $('sortierung').value;
   let treffer = alle.filter(e => !q || (e.titel + ' ' + e.notiz).toLocaleLowerCase('de').includes(q));
   if (s === 'offen') treffer = treffer.filter(e => !e.note);
@@ -150,7 +226,7 @@ function zeichneListe() {
 function zeichneRang() {
   const eigen = zeigtEigene(), da = eigeneGibtEs(), liste = rangliste(), alle = imJahr();
   const bewertet = alle.filter(e => e.note).length, k = rang === 'top' ? 'Top 10' : 'Flop 10';
-  document.querySelectorAll('[data-modus]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.modus === 'eigen') === eigen));
+  markieren($('modus'), b => (b.dataset.modus === 'eigen') === eigen);
   $('rangTitel').textContent = rangName();
   const neue = da ? alle.filter(e => e.erstellt > daten.raenge[rangKey()].stand).length : 0;
   $('rangHinweis').textContent =
@@ -159,7 +235,7 @@ function zeichneRang() {
       : 'Zieh am Griff ≡, um die Reihenfolge zu ändern.' + (neue ? ` Seit der letzten Änderung ${neue === 1 ? 'kam 1 Eintrag' : `kamen ${neue} Einträge`} dazu.` : ''))
     : !bewertet ? 'Sobald du Einträge bewertest, entsteht hier eine Liste.'
     : (bewertet < 2 * PLAETZE ? `Ab ${2 * PLAETZE} bewerteten Einträgen sind Top und Flop voll, bisher sind es ${bewertet}. ` : '') + 'Bei gleicher Bewertung gilt das Alphabet.';
-  $('rangliste').innerHTML = liste.map((e, i) => `<li data-id="${esc(e.id)}"><span class="platz ${e.art}">${i + 1}</span><span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}${eigen ? `<span class="aktion"><button data-weg aria-label="${esc(e.titel)} entfernen">×</button><button class="griff" aria-label="${esc(e.titel)} verschieben, Pfeiltasten hoch und runter">≡</button></span>` : ''}</li>`).join('');
+  gleiten($('rangliste'), () => { $('rangliste').innerHTML = liste.map((e, i) => `<li data-id="${esc(e.id)}"><span class="platz ${e.art}">${i + 1}</span><span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}${eigen ? `<span class="aktion"><button data-weg aria-label="${esc(e.titel)} entfernen">×</button><button class="griff" aria-label="${esc(e.titel)} verschieben, Pfeiltasten hoch und runter">≡</button></span>` : ''}</li>`).join(''); }, still);
   $('rangStart').hidden = !eigen || da || !alle.length;
   $('ausBewertung').hidden = !bewertet;
   $('rangTeilen').hidden = !liste.length;
@@ -169,8 +245,8 @@ function zeichneRang() {
   const drin = new Set(liste.map(e => e.id));
   const rest = alle.filter(e => !drin.has(e.id)).sort((a, b) => (rang === 'top' ? (b.note || 0) - (a.note || 0) : (a.note || 11) - (b.note || 11)) || a.titel.localeCompare(b.titel, 'de'));
   $('kandidatenTitel').textContent = liste.length >= PLAETZE ? 'Alle 10 Plätze sind belegt' : `Antippen für Platz ${liste.length + 1}`;
-  $('kandidaten').innerHTML = liste.length >= PLAETZE ? '<li class="leer">Entferne einen Titel mit ×, um einen anderen aufzunehmen.</li>'
-    : rest.map(e => `<li><button class="zeile" data-dazu="${esc(e.id)}"><i class="${e.art}"></i><span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}</button></li>`).join('') || '<li class="leer">Keine weiteren Einträge.</li>';
+  gleiten($('kandidaten'), () => { $('kandidaten').innerHTML = liste.length >= PLAETZE ? '<li class="leer">Entferne einen Titel mit ×, um einen anderen aufzunehmen.</li>'
+    : rest.map(e => `<li><button class="zeile" data-dazu="${esc(e.id)}"><i class="${e.art}"></i><span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}</button></li>`).join('') || '<li class="leer">Keine weiteren Einträge.</li>'; }, still);
 }
 
 const rangName = () => `${rang === 'top' ? 'Top' : 'Flop'} 10 ${art === 'alle' ? 'gesamt' : ARTEN[art].viele} ${jahr}`;
@@ -190,6 +266,7 @@ let meldungTimer;
 function melden(text, zurueck) {
   const [s, b] = $('meldung').children;
   s.textContent = text; b.hidden = !zurueck; $('meldung').hidden = false;
+  bewegen($('meldung'), { opacity: 0, transform: 'translateY(24px)' }, { opacity: 1, transform: 'none' }, 320);
   b.onclick = () => { $('meldung').hidden = true; zurueck(); };
   clearTimeout(meldungTimer);
   meldungTimer = setTimeout(() => { $('meldung').hidden = true; }, zurueck ? 7000 : 3500);
@@ -212,7 +289,7 @@ function bogenOeffnen(e) {
   $('naechster').hidden = !!e; $('loeschen').hidden = !e;
   $('noten').innerHTML = Array.from({ length: 10 }, (_, i) => `<button type="button" data-note="${i + 1}">${i + 1}</button>`).join('');
   bogenZeichnen();
-  $('bogen').showModal();
+  auf($('bogen'));
   if (!e) $('titel').focus();
 }
 
@@ -220,7 +297,7 @@ function bogenZeichnen() {
   $('arten').innerHTML = artKnoepfe(form.art);
   $('wannLabel').textContent = ARTEN[form.art].wann;
   $('noten').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.note === form.note));
-  $('wann').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.wann === form.wann));
+  markieren($('wann'), b => b.dataset.wann === form.wann);
   $('datum').hidden = form.wann !== 'datum';
   $('nurJahr').hidden = form.wann !== 'jahr';
   doppeltPruefen();
@@ -255,20 +332,20 @@ function bogenSpeichern(weiter) {
     form.note = null; $('titel').value = ''; $('notiz').value = '';
     bogenZeichnen(); hinweis(`„${titel}“ gespeichert.`); $('titel').focus();
   } else {
-    $('bogen').close();
+    zu($('bogen'));
     melden(j === jahr ? 'Gespeichert.' : `Unter ${j} gespeichert.`);
   }
 }
 
 $('arten').onclick = e => { const a = e.target.dataset.art; if (a) { form.art = a; bogenZeichnen(); } };
-$('noten').onclick = e => { const n = +e.target.dataset.note; if (n) { form.note = form.note === n ? null : n; bogenZeichnen(); } };
+$('noten').onclick = e => { const n = +e.target.dataset.note; if (n) { form.note = form.note === n ? null : n; bogenZeichnen(); if (form.note) bewegen(e.target, { transform: 'scale(.85)' }, { transform: 'none' }, 380, { easing: FEDER }); } };
 $('wann').onclick = e => { const w = e.target.dataset.wann; if (w) { form.wann = w; bogenZeichnen(); } };
 $('titel').oninput = doppeltPruefen;
 $('formular').onsubmit = e => { e.preventDefault(); bogenSpeichern(false); };
 $('naechster').onclick = () => bogenSpeichern(true);
 $('loeschen').onclick = () => {
   const alt = daten.eintraege.find(e => e.id === form.id);
-  $('bogen').close();
+  zu($('bogen'));
   if (!alt) return;
   aendern(() => { daten.eintraege = daten.eintraege.filter(e => e.id !== alt.id); });
   melden(`„${alt.titel}“ gelöscht.`, () => aendern(() => { daten.eintraege.push(alt); }));
@@ -314,7 +391,7 @@ function sammelOeffnen() {
   if (art !== 'alle') sammelArt = art;
   $('sammelTitel').textContent = `Nachtragen für ${jahr}`;
   tabelleZeichnen();
-  $('sammelbogen').showModal();
+  auf($('sammelbogen'));
 }
 const zeilenNr = el => [...$('zeilen').children].indexOf(el.closest('.tabellenzeile'));
 $('sammelArten').onclick = e => { const a = e.target.dataset.art; if (a) { sammelArt = a; tabelleZeichnen(); } };
@@ -358,7 +435,7 @@ $('sammelformular').onsubmit = e => {
   if (!aendern(() => { daten.eintraege.push(...neu); ansicht = 'liste'; if (art !== 'alle' && neu.some(x => x.art !== art)) art = 'alle'; }, neu.length)) return;
   for (const a in entwurf) entwurf[a] = [];
   entwurfMerken();
-  $('sammelbogen').close();
+  zu($('sammelbogen'));
   const ids = new Set(neu.map(x => x.id));
   melden(`${anzahl(neu.length, 'Eintrag', 'Einträge')} gespeichert.`, () => aendern(() => { daten.eintraege = daten.eintraege.filter(x => !ids.has(x.id)); }));
 };
@@ -393,11 +470,11 @@ $('datei').onchange = async e => {
   const n = daten.eintraege.length;
   $('ladeText').textContent = `Das Backup enthält ${anzahl(geladen.eintraege.length, 'Eintrag', 'Einträge')}, auf diesem Gerät ${n === 1 ? 'ist' : 'sind'} ${n}. Zusammenführen behält beides, bei Unterschieden gilt die neuere Fassung.`;
   $('ladeErsetzen').hidden = !n;
-  $('ladebogen').showModal();
+  auf($('ladebogen'));
 };
 function uebernehmen(neu) {
   const alt = daten;
-  daten = neu; $('ladebogen').close(); 
+  daten = neu; zu($('ladebogen')); 
   if (!schreiben()) { daten = alt; zeichnen(); return; }
   zeichnen();
   melden('Backup geladen.', () => { daten = alt; schreiben(); zeichnen(); });
@@ -421,7 +498,10 @@ $('jahrZurueck').onclick = () => zuJahr(jahr - 1);
 $('jahrVor').onclick = () => zuJahr(jahr + 1);
 $('neu').onclick = () => bogenOeffnen(null);
 document.querySelectorAll('[data-ansicht]').forEach(b => b.onclick = () => { ansicht = b.dataset.ansicht; rang = b.dataset.rang || rang; zeichnen(); scrollTo(0, 0); });
-document.querySelectorAll('[data-zu]').forEach(b => b.onclick = () => b.closest('dialog').close());
+document.querySelectorAll('[data-zu]').forEach(b => b.onclick = () => zu(b.closest('dialog')));
+document.querySelectorAll('dialog').forEach(d => d.addEventListener('cancel', e => { e.preventDefault(); zu(d); }));
+// Ohne diesen Zuhörer zeigt iOS den gedrückten Zustand (:active) nicht an.
+document.addEventListener('touchstart', () => {}, { passive: true });
 $('suche').oninput = zeichneListe;
 $('sortierung').onchange = zeichneListe;
 $('liste').onclick = e => {
@@ -460,22 +540,33 @@ ol.addEventListener('pointerdown', e => {
   if (!e.target.classList.contains('griff')) return;
   e.preventDefault();
   const li = e.target.closest('li'), vorher = idsAusDom().join();
+  // Lage im Layout, unabhängig von laufenden Bewegungen.
+  const oben = l => ol.getBoundingClientRect().top + l.offsetTop - ol.offsetTop;
+  const griff = e.clientY - oben(li);
+  const folgen = y => { li.style.transform = `translateY(${y - griff - oben(li)}px) scale(1.02)`; };
   li.classList.add('zieht');
   // Am Fenster lauschen: Beim Umhängen im DOM ginge ein Pointer-Capture verloren.
-  const bewegen = ev => {
-    const ziel = [...ol.children].find(l => { const r = l.getBoundingClientRect(); return l !== li && ev.clientY > r.top && ev.clientY < r.bottom; });
+  const ziehen = ev => {
+    const y = ev.clientY;
+    const ziel = [...ol.children].find(l => l !== li && y > oben(l) && y < oben(l) + l.offsetHeight);
     if (ziel) {
-      const runter = li.compareDocumentPosition(ziel) & Node.DOCUMENT_POSITION_FOLLOWING, r = ziel.getBoundingClientRect(), mitte = r.top + r.height / 2;
-      if (runter ? ev.clientY > mitte : ev.clientY < mitte) ziel[runter ? 'after' : 'before'](li);
+      const runter = li.compareDocumentPosition(ziel) & Node.DOCUMENT_POSITION_FOLLOWING, mitte = oben(ziel) + ziel.offsetHeight / 2;
+      if (runter ? y > mitte : y < mitte) {
+        const andere = [...ol.children].filter(l => l !== li), alt = andere.map(l => l.getBoundingClientRect().top);
+        ziel[runter ? 'after' : 'before'](li);
+        andere.forEach((l, i) => { const d = alt[i] - oben(l); if (Math.abs(d) > 1) bewegen(l, { transform: `translateY(${d}px)` }, { transform: 'none' }, 220); });
+        [...ol.children].forEach((l, i) => { l.querySelector('.platz').textContent = i + 1; });
+      }
     }
-    if (ev.clientY < 90) scrollBy(0, -10); else if (ev.clientY > innerHeight - 130) scrollBy(0, 10);
+    if (y < 90) scrollBy(0, -10); else if (y > innerHeight - 130) scrollBy(0, 10);
+    folgen(y);
   };
   const ende = () => {
-    removeEventListener('pointermove', bewegen); removeEventListener('pointerup', ende); removeEventListener('pointercancel', ende);
-    li.classList.remove('zieht');
-    if (idsAusDom().join() !== vorher) rangSetzen(idsAusDom());
+    removeEventListener('pointermove', ziehen); removeEventListener('pointerup', ende); removeEventListener('pointercancel', ende);
+    // Neu zeichnen gleitet von der Stelle unter dem Finger an den Platz.
+    if (idsAusDom().join() !== vorher) rangSetzen(idsAusDom()); else zeichneRang();
   };
-  addEventListener('pointermove', bewegen); addEventListener('pointerup', ende); addEventListener('pointercancel', ende);
+  addEventListener('pointermove', ziehen); addEventListener('pointerup', ende); addEventListener('pointercancel', ende);
 });
 ol.addEventListener('keydown', e => {
   if (!e.target.classList.contains('griff') || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;

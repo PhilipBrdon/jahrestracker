@@ -2,6 +2,7 @@
 :root{color-scheme:light dark;--bg:#fff;--ink:#17151c;--leise:#5f5b68;--linie:#dcd9e0;--feld:#f1eff3;
   --film:#a34e58;--serie:#4a766c;--spiel:#50679a;--buch:#8c6a34;--fehler:#b3142b;
   /* iOS zeichnet unter der Statusleiste noch einen Unschärfestreifen, deshalb dort etwas mehr Abstand. */
+  --sanft:cubic-bezier(.2,.8,.2,1);--feder:cubic-bezier(.3,1.35,.5,1);
   --oben:0px;--unten:env(safe-area-inset-bottom,0px);--rand:max(16px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));
   --schmal:"Barlow Condensed","Arial Narrow",sans-serif}
 @media(prefers-color-scheme:dark){:root{--bg:#15131a;--ink:#f6f4f8;--leise:#aca7b6;--linie:#3a3644;--feld:#26232e;--fehler:#ff8494}}
@@ -26,8 +27,8 @@ h1{font-size:clamp(68px,21vw,104px);line-height:.95;font-variant-numeric:tabular
 .alle[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 
 /* Das Podest zeigt die Mengen und ist zugleich der Kategoriefilter. */
-.podest{display:grid;grid-template-columns:repeat(4,1fr);align-items:end;height:172px}
-.podest button{border:0;border-radius:0;text-align:left;padding:8px 10px 10px 14px;display:flex;flex-direction:column;justify-content:space-between;transition:height .3s,opacity .2s}
+.podest{overflow:hidden;display:grid;grid-template-columns:repeat(4,1fr);align-items:end;height:172px}
+.podest button{border:0;border-radius:0;text-align:left;padding:8px 10px 10px 14px;display:flex;flex-direction:column;justify-content:space-between;transition:height .5s var(--feder),opacity .25s}
 .podest button:first-child{padding-left:var(--rand)}
 .podest b{font:700 46px/.9 var(--schmal)}
 .podest span{font-weight:600}
@@ -53,15 +54,17 @@ textarea{resize:vertical;display:block}
 .leer{padding:28px 0}.leer h2{margin-bottom:8px}
 .leise{color:var(--leise)}
 
-.umschalter{display:flex;background:var(--feld);border-radius:10px;padding:4px;gap:4px}
+.umschalter{position:relative;display:flex;background:var(--feld);border-radius:10px;padding:4px;gap:4px}
 .umschalter button{flex:1;min-height:44px;border:0;border-radius:7px;background:none;font-weight:600}
-.umschalter [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.umschalter button{position:relative;transition:color .2s}
+.umschalter [aria-pressed=true]{color:var(--bg)}
+.umschalter::before{content:"";position:absolute;top:4px;bottom:4px;left:4px;width:calc((100% - 8px - (var(--n) - 1)*4px)/var(--n));border-radius:7px;background:var(--ink);transform:translateX(calc(var(--i)*(100% + 4px)));transition:transform .35s var(--sanft)}
 #rangTitel+.umschalter{margin-top:14px}#kandidatenTitel{margin-top:26px}
 .rangliste li{display:grid;grid-template-columns:52px 1fr auto auto;gap:10px;align-items:center;min-height:66px;border-bottom:1px solid var(--linie);background:var(--bg)}
 .rangliste .platz{font:700 34px/1 var(--schmal);width:46px;height:46px;display:grid;place-items:center;border-radius:4px}
 .rangliste li:first-child{min-height:92px}.rangliste li:first-child strong{font:700 28px/1.05 var(--schmal)}
 .rangliste li:first-child .platz{height:72px;font-size:50px}
-.rangliste li.zieht{background:var(--feld)}
+.rangliste li.zieht{background:var(--feld);position:relative;z-index:1;border-radius:8px;box-shadow:0 8px 24px #0004}
 .aktion{display:flex}
 .aktion button{width:44px;height:48px;border:0;background:none;font-size:22px;border-radius:8px}
 .griff{touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none}
@@ -75,13 +78,16 @@ textarea{resize:vertical;display:block}
 
 nav{position:fixed;inset:auto 0 0;z-index:2;display:grid;grid-template-columns:1fr 1fr 64px 1fr 1fr;align-items:center;gap:4px;max-width:760px;margin-inline:auto;background:var(--bg);border-top:1px solid var(--linie);padding:8px var(--rand) calc(8px + var(--unten))}
 nav button{white-space:nowrap;font-size:clamp(14px,4vw,16px);min-height:52px;border:0;border-radius:8px;background:none;font-weight:600;color:var(--leise);padding:0 4px;position:relative}
-nav [aria-current=page]{color:var(--ink);box-shadow:inset 0 -4px var(--ink);border-radius:0}
+nav [aria-current=page]{color:var(--ink)}
+#strich{position:absolute;left:0;bottom:calc(8px + var(--unten));height:4px;background:var(--ink);transition:transform .35s var(--sanft),width .35s var(--sanft);pointer-events:none}
 nav .plus{background:var(--ink);color:var(--bg);display:grid;place-items:center}
 .plus svg{width:26px;height:26px;stroke:currentColor;stroke-width:3.5}
 #punkt{position:absolute;width:9px;height:9px;border-radius:9px;background:var(--film);margin:0 0 0 4px}
 
 dialog{width:100%;max-width:600px;max-height:92dvh;margin:auto auto 0;border:0;border-radius:18px 18px 0 0;background:var(--bg);color:var(--ink);padding:18px var(--rand) calc(12px + var(--unten));overflow-y:auto;overscroll-behavior:contain}
-dialog::backdrop{background:#0009}
+dialog::backdrop{background:#0009;animation:einblenden .3s;transition:opacity .22s}
+dialog.geht{pointer-events:none}dialog.geht::backdrop{opacity:0}
+@keyframes einblenden{from{opacity:0}}
 .bogenkopf{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
 .zu{min-height:44px;border:0;background:none;font-weight:600;padding:0}
 label,.label{display:block;font-weight:600;margin:16px 0 6px}
@@ -98,4 +104,8 @@ label,.label{display:block;font-weight:600;margin:16px 0 6px}
 .hinweis{font-size:14px;margin:6px 0 0;color:var(--leise)}.hinweis.fehler{color:var(--fehler);font-weight:600}
 #meldung{position:fixed;z-index:3;left:var(--rand);right:var(--rand);bottom:calc(84px + var(--unten));max-width:560px;margin:auto;background:var(--ink);color:var(--bg);border-radius:10px;padding:6px 16px;min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:12px}
 #meldung button{border:0;background:none;font-weight:700;text-decoration:underline;min-height:44px}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+h1 span{display:inline-block}
+button{transition:transform .2s var(--sanft),opacity .2s,background-color .2s,color .2s}
+button:active{transform:scale(.95)}
+.podest button:active,.griff:active{transform:none}.zeile:active{transform:scale(.98)}
+@media(prefers-reduced-motion:reduce){*,::before,::backdrop{transition:none!important;animation:none!important}button:active{transform:none!important}}
