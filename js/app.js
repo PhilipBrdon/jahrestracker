@@ -1,6 +1,6 @@
 'use strict';
 {
-const VERSION = 10; // immer zusammen mit CACHE in sw.js erhöhen
+const VERSION = 11; // immer zusammen mit CACHE in sw.js erhöhen
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
@@ -37,7 +37,10 @@ const bewegen = (el, von, bis, dauer = 280, extra = {}) => ruhig.matches || !el.
 function gleiten(liste, zeichneNeu, still) {
   const zeilen = () => [...liste.children].map(li => [li, li.dataset.id || li.firstElementChild?.dataset?.id || li.firstElementChild?.dataset?.dazu]).filter(z => z[1]);
   const vorher = new Map(still || ruhig.matches ? [] : zeilen().map(([li, id]) => [id, li.getBoundingClientRect().top]));
+  // Schon geladene Bilder weiterverwenden, damit beim Neuzeichnen nichts flackert.
+  const bilder = new Map([...liste.querySelectorAll('.cover img')].map(b => [b.src, b]));
   zeichneNeu();
+  liste.querySelectorAll('.cover img').forEach(b => { const alt = bilder.get(b.src); if (alt) { bilder.delete(b.src); b.replaceWith(alt); } });
   if (still || ruhig.matches) return;
   // Erst alles messen, dann bewegen.
   const plan = zeilen().map(([li, id]) => [li, vorher.get(id), li.getBoundingClientRect().top]);
@@ -66,6 +69,181 @@ function zu(d) {
   a.onfinish = () => { d.close(); d.classList.remove('geht'); a.cancel(); };
 }
 
+/* ---------- Cover ---------- */
+
+// Feld "bild" eines Eintrags: null = noch nicht gesucht, '' = ohne Cover,
+// 'eigen' = eigenes Foto in der IndexedDB, sonst die Adresse des Bildes.
+const COVER_QUELLEN = /^https:\/\/((upload|thumb)\.wikimedia\.org|static\.tvmaze\.com|covers\.openlibrary\.org)\//;
+const eigeneBilder = new Map();
+
+const coverQuelle = e => e.bild === 'eigen' ? eigeneBilder.get(e.id) : e.bild;
+const coverHtml = (e, src = coverQuelle(e)) => `<span class="cover ${e.art}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[e.art]}</svg>${src ? `<img src="${esc(src)}" alt="" referrerpolicy="no-referrer">` : ''}</span>`;
+function coverZeigen(e) {
+  const id = CSS.escape(e.id);
+  document.querySelectorAll(`[data-id="${id}"] .cover, [data-dazu="${id}"] .cover`).forEach(c => {
+    c.outerHTML = coverHtml(e);
+  });
+}
+// Lädt ein Bild nicht, bleibt der farbige Platzhalter mit Icon stehen.
+document.addEventListener('error', e => {
+  if (!e.target.matches?.('.cover img')) return;
+  const src = e.target.src;
+  e.target.remove();
+  self.caches?.open('jt-cover').then(c => c.delete(src)).catch(() => {});
+}, true);
+
+// Fehler mit "warten" sind vorübergehend, danach lohnt ein neuer Versuch.
+const spaeter = (text, sekunden) => Object.assign(new Error(text), { warten: sekunden });
+const antworten = new Map(); // Wiederholungen fragen nur nach, was noch fehlt
+async function holen(url) {
+  if (antworten.has(url)) return structuredClone(antworten.get(url));
+  let r;
+  try { r = await fetch(url, { referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(10000) }); }
+  // Bei Überlastung fehlen oft die CORS-Angaben, der Browser meldet dann nur einen Netzfehler.
+  catch (f) { throw navigator.onLine ? spaeter(f.message, 60) : f; }
+  if (r.status === 429) throw spaeter('Zu viele Anfragen', Math.min(300, +r.headers.get('Retry-After') || 60));
+  if (!r.ok) throw new Error(r.status);
+  const daten = await r.json();
+  if (daten.error) throw spaeter(daten.error.code, 20); // Wikipedia meldet "zu beschäftigt" mit Status 200
+  antworten.set(url, daten);
+  return structuredClone(daten);
+}
+const wiki = (sprache, p) => holen(`https://${sprache}.wikipedia.org/w/api.php?` + new URLSearchParams({ action: 'query', format: 'json', formatversion: 2, origin: '*', ...p }));
+const WIKI = {
+  film: { en: 'film', de: 'Film', passt: /film|movie/i },
+  serie: { en: 'television series', de: 'Fernsehserie', passt: /series|television|anime|sitcom|show/i },
+  spiel: { en: 'video game', de: 'Computerspiel', passt: /game/i },
+  buch: { en: 'novel', de: 'Roman', passt: /novel|book|manga|comic|memoir|play|story|trilogy|literature|fairy tale|biography/i },
+};
+
+// Poster und Cover gibt es fast nur in der englischen Wikipedia. Deutsche Titel
+// werden deshalb in der deutschen gesucht und über den Sprachlink übersetzt,
+// aber nur, wenn der Titel nicht schon in der englischen steht (spart Anfragen).
+async function wikiCover(kategorie, titel, gruendlich) {
+  const w = WIKI[kategorie], bild = { prop: 'pageimages|description', piprop: 'thumbnail', pithumbsize: 330, pilicense: 'any', pilimit: 50 };
+  const nachRang = d => (d.query?.pages || []).sort((a, b) => a.index - b.index);
+  const alsTreffer = (seiten, deutsch = new Map()) => seiten
+    .filter(s => s.thumbnail && w.passt.test(`${s.description || ''} ${s.title.match(/\(.*\)/) || ''}`))
+    .map(s => ({ url: s.thumbnail.source.split('?')[0], namen: [s.title, deutsch.get(s.title)].filter(Boolean), info: s.description || '' }));
+  const treffer = alsTreffer(nachRang(await wiki('en', { generator: 'search', gsrsearch: `${titel} ${w.en}`, gsrlimit: 10, ...bild })));
+  if (!gruendlich && besterTreffer(titel, treffer)) return treffer;
+  const de = await wiki('de', { generator: 'search', gsrsearch: `${titel} ${w.de}`, gsrlimit: 6, prop: 'langlinks', lllang: 'en', lllimit: 'max' });
+  const deutsch = new Map(nachRang(de).filter(s => s.langlinks?.[0]).map(s => [s.langlinks[0].title, s.title]));
+  if (!deutsch.size) return treffer;
+  const d = await wiki('en', { titles: [...deutsch.keys()].join('|'), redirects: 1, ...bild });
+  for (const r of d.query?.redirects || []) if (deutsch.has(r.from)) deutsch.set(r.to, deutsch.get(r.from));
+  return [...alsTreffer(d.query?.pages || [], deutsch), ...treffer];
+}
+async function serienCover(titel) {
+  const serien = await holen('https://api.tvmaze.com/search/shows?q=' + encodeURIComponent(titel));
+  // TVmaze kennt auch deutsche Titel, nennt aber nur den Originaltitel. Bei genau einem Treffer passt er.
+  const eindeutig = serien.length === 1 && titel.trim().includes(' ');
+  return serien.filter(t => t.show.image?.medium).map(({ show }) => ({
+    url: show.image.medium.replace(/^http:/, 'https:'), namen: eindeutig ? [show.name, titel] : [show.name], info: (show.premiered || '').slice(0, 4),
+  }));
+}
+const buchCover = async titel => ((await holen('https://openlibrary.org/search.json?limit=10&fields=title,author_name,cover_i,first_publish_year&q=' + encodeURIComponent(titel))).docs || [])
+  .filter(b => b.cover_i)
+  .map(b => ({ url: `https://covers.openlibrary.org/b/id/${b.cover_i}-M.jpg`, namen: [b.title], info: b.author_name?.[0] || '' }));
+
+// Liefert Treffer aus allen Quellen, die geantwortet haben. "fehler" ist gesetzt, wenn eine ausfiel.
+// Gründlich (von Hand) fragt alle, sonst reicht der erste sichere Treffer.
+async function coverSuche(kategorie, titel, gruendlich) {
+  const quellen = [() => wikiCover(kategorie, titel, gruendlich)];
+  if (kategorie === 'serie') quellen.unshift(() => serienCover(titel));
+  if (kategorie === 'buch') quellen.unshift(() => buchCover(titel));
+  const treffer = new Map();
+  let fehler = null;
+  for (const quelle of quellen) {
+    try { for (const t of await quelle()) if (COVER_QUELLEN.test(t.url) && !treffer.has(t.url)) treffer.set(t.url, t); }
+    catch (f) { fehler = f; }
+    if (!gruendlich && besterTreffer(titel, [...treffer.values()])) break;
+  }
+  return { treffer: [...treffer.values()], fehler };
+}
+
+const vereinfacht = t => t.replace(/\(.*?\)/g, ' ').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// Automatisch nur übernehmen, was wirklich nach demselben Titel aussieht.
+function besterTreffer(titel, treffer) {
+  const t = vereinfacht(titel), worte = t.split(' ');
+  if (!t) return null;
+  const namen = x => x.namen.map(vereinfacht);
+  const gleich = x => x.namen.some(n => n.trim().toLowerCase() === titel.trim().toLowerCase());
+  return treffer.find(gleich) || treffer.find(x => namen(x).includes(t))
+    || (worte.length > 1 && treffer.find(x => namen(x).some(n => { const m = new Set(n.split(' ')); return worte.every(w => m.has(w)); })))
+    || null;
+}
+
+const coverAn = () => { try { return localStorage.getItem(SCHLUESSEL + '-cover') !== 'aus'; } catch { return true; } };
+const vertagt = new Set(); // in dieser Sitzung fehlgeschlagen
+let sucht = false;
+async function coverNachholen() {
+  if (sucht || !coverAn() || navigator.onLine === false) return;
+  sucht = true;
+  let fehlversuche = 0;
+  const versuche = new Map();
+  while (fehlversuche < 6 && coverAn()) {
+    const e = daten.eintraege.find(x => x.bild === null && !vertagt.has(x.id));
+    if (!e) break;
+    const { id, titel, art: kategorie } = e;
+    const { treffer, fehler } = await coverSuche(kategorie, titel);
+    const gut = besterTreffer(titel, treffer), jetzt = daten.eintraege.find(x => x.id === id);
+    if (gut || !fehler) {
+      fehlversuche = 0;
+      if (jetzt && jetzt.bild === null && jetzt.titel === titel && jetzt.art === kategorie) {
+        jetzt.bild = gut ? gut.url : '';
+        if (!schreiben()) break;
+        coverZeigen(jetzt);
+      }
+    } else {
+      fehlversuche++;
+      versuche.set(id, (versuche.get(id) || 0) + 1);
+      // Nach drei Versuchen kommt erst der nächste Titel dran, diesen gibt es beim nächsten Öffnen.
+      if (!fehler.warten || versuche.get(id) > 2) vertagt.add(id);
+    }
+    // Rücksicht auf die Dienste: gemächlich fragen und Pausen einhalten, die sie verlangen.
+    await new Promise(r => setTimeout(r, !gut && fehler?.warten ? fehler.warten * 1000 : 1500));
+  }
+  sucht = false;
+}
+addEventListener('online', () => { vertagt.clear(); coverNachholen(); });
+
+/* Eigene Fotos */
+const bilderDb = new Promise((ok, nein) => {
+  const r = indexedDB.open(SCHLUESSEL, 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('bilder');
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => nein(r.error);
+});
+bilderDb.catch(() => {});
+const bilderTun = async (modus, fn) => {
+  const t = (await bilderDb).transaction('bilder', modus), r = fn(t.objectStore('bilder'));
+  return new Promise((ok, nein) => { t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => nein(t.error); });
+};
+async function bildMerken(id, url) { await bilderTun('readwrite', b => b.put(url, id)); eigeneBilder.set(id, url); }
+async function bilderLaden() {
+  const [ids, urls] = await Promise.all([bilderTun('readonly', b => b.getAllKeys()), bilderTun('readonly', b => b.getAll())]);
+  const benutzt = new Map(daten.eintraege.filter(e => e.bild === 'eigen').map(e => [e.id, e]));
+  ids.forEach((id, i) => {
+    if (benutzt.has(id)) { eigeneBilder.set(id, urls[i]); coverZeigen(benutzt.get(id)); }
+    else if (daten.eintraege.length) bilderTun('readwrite', b => b.delete(id)).catch(() => {});
+  });
+}
+async function verkleinern(datei) {
+  const url = URL.createObjectURL(datei);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const f = Math.min(1, 400 / img.naturalWidth, 600 / img.naturalHeight), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * f)); c.height = Math.max(1, Math.round(img.naturalHeight * f));
+    const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    x.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', .82);
+  } finally { URL.revokeObjectURL(url); }
+}
+
 /* ---------- Daten ---------- */
 
 const leer = () => ({ skala: SKALA, eintraege: [], raenge: {}, backupAm: null, seitBackup: 0 });
@@ -85,6 +263,7 @@ function pruefen(roh) {
       note: alteSkala ? umrechnen(e.note) : gueltig(e.note, SKALA),
       note10: gueltig(alteSkala ? e.note : e.note10, 10), // ursprüngliche Bewertung vor der Umrechnung
       notiz: typeof e.notiz === 'string' ? e.notiz : '',
+      bild: e.bild === '' || e.bild === 'eigen' || COVER_QUELLEN.test(e.bild) ? e.bild : null,
       erstellt: Number(e.erstellt) || 0, geaendert: Number(e.geaendert) || 0,
     }];
   });
@@ -120,6 +299,7 @@ function aendern(fn, n = 1) {
   daten.seitBackup += n;
   const ok = schreiben();
   zeichnen();
+  coverNachholen();
   return ok;
 }
 
@@ -226,7 +406,7 @@ function listeBauen() {
   }[s]);
   document.querySelector('.werkzeug').hidden = !alle.length;
   if (treffer.length) {
-    $('liste').innerHTML = treffer.map(e => `<li><button class="zeile" data-id="${esc(e.id)}"><i class="${e.art}"></i><span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}</button></li>`).join('');
+    $('liste').innerHTML = treffer.map(e => `<li><button class="zeile" data-id="${esc(e.id)}">${coverHtml(e)}<span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}</button></li>`).join('');
     return;
   }
   const was = art === 'alle' ? 'Einträge' : ARTEN[art].viele;
@@ -248,7 +428,7 @@ function zeichneRang() {
       : 'Zieh am Griff ≡, um die Reihenfolge zu ändern.' + (neue ? ` Seit der letzten Änderung ${neue === 1 ? 'kam 1 Eintrag' : `kamen ${neue} Einträge`} dazu.` : ''))
     : !bewertet ? 'Sobald du Einträge bewertest, entsteht hier eine Liste.'
     : (bewertet < 2 * PLAETZE ? `Ab ${2 * PLAETZE} bewerteten Einträgen sind Top und Flop voll, bisher sind es ${bewertet}. ` : '') + 'Bei gleicher Bewertung gilt das Alphabet.';
-  gleiten($('rangliste'), () => { $('rangliste').innerHTML = liste.map((e, i) => `<li data-id="${esc(e.id)}"><span class="platz ${e.art}">${i + 1}</span><span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}${eigen ? `<span class="aktion"><button data-weg aria-label="${esc(e.titel)} entfernen">×</button><button class="griff" aria-label="${esc(e.titel)} verschieben, Pfeiltasten hoch und runter">≡</button></span>` : ''}</li>`).join(''); }, still);
+  gleiten($('rangliste'), () => { $('rangliste').innerHTML = liste.map((e, i) => `<li data-id="${esc(e.id)}"><span class="rangbild">${coverHtml(e)}<span class="platz ${e.art}">${i + 1}</span></span><span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}${eigen ? `<span class="aktion"><button data-weg aria-label="${esc(e.titel)} entfernen">×</button><button class="griff" aria-label="${esc(e.titel)} verschieben, Pfeiltasten hoch und runter">≡</button></span>` : ''}</li>`).join(''); }, still);
   $('rangStart').hidden = !eigen || da || !alle.length;
   $('ausBewertung').hidden = !bewertet;
   $('rangTeilen').hidden = !liste.length;
@@ -259,7 +439,7 @@ function zeichneRang() {
   const rest = alle.filter(e => !drin.has(e.id)).sort((a, b) => (rang === 'top' ? (b.note || 0) - (a.note || 0) : (a.note || 11) - (b.note || 11)) || a.titel.localeCompare(b.titel, 'de'));
   $('kandidatenTitel').textContent = liste.length >= PLAETZE ? 'Alle 10 Plätze sind belegt' : `Antippen für Platz ${liste.length + 1}`;
   gleiten($('kandidaten'), () => { $('kandidaten').innerHTML = liste.length >= PLAETZE ? '<li class="leer">Entferne einen Titel mit ×, um einen anderen aufzunehmen.</li>'
-    : rest.map(e => `<li><button class="zeile" data-dazu="${esc(e.id)}"><i class="${e.art}"></i><span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}</button></li>`).join('') || '<li class="leer">Keine weiteren Einträge.</li>'; }, still);
+    : rest.map(e => `<li><button class="zeile" data-dazu="${esc(e.id)}">${coverHtml(e)}<span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}</button></li>`).join('') || '<li class="leer">Keine weiteren Einträge.</li>'; }, still);
 }
 
 const rangName = () => `${rang === 'top' ? 'Top' : 'Flop'} 10 ${art === 'alle' ? 'gesamt' : ARTEN[art].viele} ${jahr}`;
@@ -272,6 +452,7 @@ function zeichneDaten() {
       ? `Letztes Backup am ${new Date(daten.backupAm).toLocaleDateString('de-DE')}, seitdem ${anzahl(daten.seitBackup, 'Änderung', 'Änderungen')}.`
       : 'Noch kein Backup gemacht.');
   $('sichern').disabled = !n;
+  $('coverAuto').checked = coverAn();
   $('installHinweis').hidden = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 }
 
@@ -292,12 +473,13 @@ let form = null; // { id, art, note, wann }
 const artKnoepfe = aktiv => Object.entries(ARTEN).map(([k, a]) => `<button type="button" role="radio" class="${k}" data-art="${k}" aria-checked="${k === aktiv}">${a.name}</button>`).join('');
 
 function bogenOeffnen(e) {
-  form = e ? { id: e.id, art: e.art, note: e.note, wann: e.datum ? 'datum' : 'jahr' }
-    : { id: null, art: art === 'alle' ? 'film' : art, note: null, wann: jahr === jetztJahr() ? 'heute' : 'jahr' };
+  form = e ? { id: e.id, art: e.art, note: e.note, wann: e.datum ? 'datum' : 'jahr', bild: e.bild, foto: null }
+    : { id: null, art: art === 'alle' ? 'film' : art, note: null, bild: null, foto: null, wann: jahr === jetztJahr() ? 'heute' : 'jahr' };
   $('titel').value = e?.titel || '';
   $('notiz').value = e?.notiz || '';
   $('datum').value = e?.datum || (jahr === jetztJahr() ? heute() : `${jahr}-12-31`);
   $('nurJahr').value = e?.jahr || jahr;
+  coverZuruecksetzen();
   $('bogenTitel').textContent = e ? 'Eintrag ändern' : 'Neuer Eintrag';
   $('naechster').hidden = !!e; $('loeschen').hidden = !e;
   $('noten').innerHTML = Array.from({ length: SKALA }, (_, i) => `<button type="button" data-note="${i + 1}">${i + 1}</button>`).join('');
@@ -313,6 +495,7 @@ function bogenZeichnen() {
   markieren($('wann'), b => b.dataset.wann === form.wann);
   $('datum').hidden = form.wann !== 'datum';
   $('nurJahr').hidden = form.wann !== 'jahr';
+  formCoverZeichnen();
   doppeltPruefen();
 }
 
@@ -327,7 +510,47 @@ function doppeltPruefen() {
   hinweis(d ? `Schon ${d.jahr} eingetragen${d.note ? ` mit ${d.note}` : ''}.` : '');
 }
 
-function bogenSpeichern(weiter) {
+function formCoverZeichnen() {
+  $('formCover').innerHTML = coverHtml({ id: form.id, art: form.art, bild: form.bild }, form.foto || undefined);
+  $('coverWeg').hidden = !form.bild;
+}
+function coverZuruecksetzen() {
+  form.bildGewaehlt = false; form.foto = null;
+  $('coverTreffer').hidden = true; $('coverTreffer').innerHTML = ''; $('coverStand').textContent = '';
+}
+function coverWaehlen(bild, foto = null) {
+  form.bild = bild; form.foto = foto; form.bildGewaehlt = true;
+  formCoverZeichnen();
+  bewegen($('formCover').firstElementChild, { transform: 'scale(.85)' }, { transform: 'none' }, 380, { easing: FEDER });
+}
+$('coverSuchen').onclick = async () => {
+  const titel = $('titel').value.trim(), f = form, kategorie = form.art;
+  if (!titel) { hinweis('Bitte zuerst einen Titel eingeben.', true); $('titel').focus(); return; }
+  $('coverStand').textContent = 'Suche läuft …';
+  $('coverSuchen').disabled = true;
+  let text = '', treffer = [];
+  let fehler;
+  ({ treffer, fehler } = await coverSuche(kategorie, titel, true));
+  if (!treffer.length) text = !fehler ? 'Nichts gefunden. Du kannst ein eigenes Bild nehmen.'
+    : fehler.warten ? 'Der Dienst braucht eine Pause. Versuch es in einer Minute noch mal.' : 'Die Suche hat nicht geklappt. Bist du online?';
+  $('coverSuchen').disabled = false;
+  if (form !== f || $('titel').value.trim() !== titel || form.art !== kategorie) { if (form === f) $('coverStand').textContent = ''; return; }
+  $('coverStand').textContent = text;
+  $('coverTreffer').hidden = !treffer.length;
+  $('coverTreffer').innerHTML = treffer.map(t => `<button type="button" data-url="${esc(t.url)}">${coverHtml({ art: kategorie }, t.url)}<small>${esc(t.namen[0])}${t.info ? `<br>${esc(t.info)}` : ''}</small></button>`).join('');
+  $('coverTreffer').scrollLeft = 0;
+};
+$('coverTreffer').onclick = e => { const url = e.target.closest('button')?.dataset.url; if (url) { coverWaehlen(url); $('coverTreffer').hidden = true; } };
+$('coverWeg').onclick = () => coverWaehlen('');
+$('coverEigen').onclick = () => $('coverDatei').click();
+$('coverDatei').onchange = async e => {
+  const datei = e.target.files[0], f = form; e.target.value = '';
+  if (!datei) return;
+  try { const foto = await verkleinern(datei); if (form === f) { coverWaehlen('eigen', foto); $('coverStand').textContent = ''; } }
+  catch { $('coverStand').textContent = 'Dieses Bild lässt sich nicht öffnen.'; }
+};
+
+async function bogenSpeichern(weiter) {
   const titel = $('titel').value.trim();
   if (!titel) { hinweis('Bitte einen Titel eingeben.', true); $('titel').focus(); return; }
   const datum = form.wann === 'heute' ? heute() : form.wann === 'datum' ? $('datum').value : null;
@@ -336,13 +559,21 @@ function bogenSpeichern(weiter) {
     hinweis(form.wann === 'datum' ? 'Bitte ein gültiges Datum wählen.' : 'Bitte ein Jahr zwischen 1900 und 2100 eingeben.', true); return;
   }
   const werte = { art: form.art, titel, note: form.note, datum, jahr: j, notiz: $('notiz').value.trim(), geaendert: Date.now() };
+  const id = form.id || neueId(), vorher = daten.eintraege.find(e => e.id === form.id);
+  // Neuer Titel, neues Cover, außer es wurde selbst ausgesucht.
+  werte.bild = form.bildGewaehlt ? form.bild
+    : vorher && (vorher.bild === 'eigen' || vorher.titel === titel && vorher.art === form.art) ? vorher.bild : null;
+  if (form.foto) {
+    try { await bildMerken(id, form.foto); }
+    catch { $('coverStand').textContent = 'Das Bild konnte nicht gespeichert werden.'; return; }
+  }
   const ok = aendern(() => {
     const alt = daten.eintraege.find(e => e.id === form.id);
-    if (alt) Object.assign(alt, werte, alt.note === werte.note ? {} : { note10: null }); else daten.eintraege.push({ id: neueId(), ...werte, note10: null, erstellt: Date.now() });
+    if (alt) Object.assign(alt, werte, alt.note === werte.note ? {} : { note10: null }); else daten.eintraege.push({ id, ...werte, note10: null, erstellt: Date.now() });
   });
   if (!ok) return;
   if (weiter) {
-    form.note = null; $('titel').value = ''; $('notiz').value = '';
+    form.note = null; form.bild = null; coverZuruecksetzen(); $('titel').value = ''; $('notiz').value = '';
     bogenZeichnen(); hinweis(`„${titel}“ gespeichert.`); $('titel').focus();
   } else {
     zu($('bogen'));
@@ -431,6 +662,7 @@ $('zeilen').onpaste = e => {
   tabelleZeichnen(); entwurfMerken();
 };
 $('sammelnOeffnen').onclick = sammelOeffnen;
+$('coverAuto').onchange = e => { try { localStorage.setItem(SCHLUESSEL + '-cover', e.target.checked ? 'an' : 'aus'); } catch {} coverNachholen(); };
 $('sammelformular').onsubmit = e => {
   e.preventDefault();
   for (const a in entwurf) {
@@ -442,7 +674,7 @@ $('sammelformular').onsubmit = e => {
     return;
   }
   const t = Date.now();
-  const neu = Object.keys(ARTEN).flatMap(a => gefuellt(a).map(z => ({ id: neueId(), art: a, titel: z.titel.trim(), note: z.note, note10: null, datum: null, jahr, notiz: '', geaendert: t })))
+  const neu = Object.keys(ARTEN).flatMap(a => gefuellt(a).map(z => ({ id: neueId(), art: a, titel: z.titel.trim(), note: z.note, note10: null, bild: null, datum: null, jahr, notiz: '', geaendert: t })))
     .map((x, i) => ({ ...x, erstellt: t + i }));
   if (!neu.length) return;
   if (!aendern(() => { daten.eintraege.push(...neu); ansicht = 'liste'; if (art !== 'alle' && neu.some(x => x.art !== art)) art = 'alle'; }, neu.length)) return;
@@ -456,7 +688,8 @@ $('sammelformular').onsubmit = e => {
 /* ---------- Backup ---------- */
 
 async function sichern() {
-  const inhalt = JSON.stringify({ app: 'jahrestracker', version: 2, skala: SKALA, eintraege: daten.eintraege, raenge: daten.raenge }, null, 1);
+  const bilder = Object.fromEntries(daten.eintraege.filter(e => e.bild === 'eigen' && eigeneBilder.has(e.id)).map(e => [e.id, eigeneBilder.get(e.id)]));
+  const inhalt = JSON.stringify({ app: 'jahrestracker', version: 3, skala: SKALA, eintraege: daten.eintraege, raenge: daten.raenge, bilder }, null, 1);
   const datei = new File([inhalt], `jahrestracker-${heute()}.json`, { type: 'application/json' });
   if (navigator.canShare?.({ files: [datei] })) {
     try { await navigator.share({ files: [datei] }); }
@@ -472,25 +705,34 @@ function herunterladen(datei) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
-let geladen = null;
+let geladen = null, geladeneBilder = {};
 $('sichern').onclick = sichern;
 $('laden').onclick = () => $('datei').click();
 $('datei').onchange = async e => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
-  try { geladen = pruefen(JSON.parse(await f.text())); } catch { geladen = null; }
+  try { const roh = JSON.parse(await f.text()); geladen = pruefen(roh); geladeneBilder = roh?.bilder || {}; } catch { geladen = null; }
   if (!geladen) { melden('Diese Datei ist kein Backup dieser App.'); return; }
   const n = daten.eintraege.length;
   $('ladeText').textContent = `Das Backup enthält ${anzahl(geladen.eintraege.length, 'Eintrag', 'Einträge')}, auf diesem Gerät ${n === 1 ? 'ist' : 'sind'} ${n}. Zusammenführen behält beides, bei Unterschieden gilt die neuere Fassung.`;
   $('ladeErsetzen').hidden = !n;
   auf($('ladebogen'));
 };
-function uebernehmen(neu) {
-  const alt = daten;
+async function uebernehmen(neu) {
+  const alt = daten, alteBilder = new Map(eigeneBilder);
+  for (const e of neu.eintraege) {
+    const bild = geladeneBilder[e.id];
+    if (e.bild !== 'eigen' || !geladen.eintraege.includes(e)) continue;
+    if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(bild)) await bildMerken(e.id, bild).catch(() => {});
+  }
   daten = neu; zu($('ladebogen')); 
   if (!schreiben()) { daten = alt; zeichnen(); return; }
   zeichnen();
-  melden('Backup geladen.', () => { daten = alt; schreiben(); zeichnen(); });
+  coverNachholen();
+  melden('Backup geladen.', async () => {
+    for (const [id, bild] of alteBilder) if (eigeneBilder.get(id) !== bild) await bildMerken(id, bild).catch(() => {});
+    daten = alt; schreiben(); zeichnen();
+  });
 }
 $('ladeErsetzen').onclick = () => uebernehmen({ ...geladen, backupAm: Date.now(), seitBackup: 0 });
 $('ladeMischen').onclick = () => {
@@ -605,6 +847,7 @@ try {
     if (alt || daten.eintraege.length) melden(`Neue Version ${VERSION} ist da.${+alt < 10 && daten.eintraege.some(e => e.note10) ? ' Bewertungen gehen jetzt von 1 bis 5.' : ''}`);
   }
 } catch {}
+bilderLaden().catch(() => {}).then(coverNachholen);
 navigator.storage?.persist?.().catch(() => {});
 if ('serviceWorker' in navigator) {
   // Neue Fassung sofort zeigen, bei offener Eingabe erst nach dem Schließen.

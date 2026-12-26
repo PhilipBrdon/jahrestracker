@@ -16,6 +16,7 @@ button{cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:tran
 h1,h2,h3{font-family:var(--schmal);line-height:1.05;margin:0}
 h2{font-size:32px}h3{font-size:24px}
 p{margin:8px 0;max-width:65ch}
+a{color:inherit}
 
 header,main{max-width:760px;margin-inline:auto}
 .jahr{display:flex;align-items:center;gap:4px;padding:calc(10px + var(--oben)) var(--rand) 0}
@@ -48,8 +49,11 @@ input[type=date]{-webkit-appearance:none;appearance:none;display:block;text-alig
 textarea{resize:vertical;display:block}
 .liste,.rangliste{list-style:none;margin:8px 0 0;padding:0}
 .liste li{border-bottom:1px solid var(--linie)}
-.zeile{width:100%;min-height:64px;display:grid;grid-template-columns:10px 1fr auto;gap:14px;align-items:center;padding:10px 0;border:0;background:none;text-align:left}
-.zeile>i{align-self:stretch;border-radius:2px}
+.zeile{width:100%;min-height:64px;display:grid;grid-template-columns:46px 1fr auto;gap:12px;align-items:center;padding:10px 0;border:0;background:none;text-align:left}
+.cover{position:relative;display:grid;place-items:center;width:46px;height:68px;border-radius:5px;overflow:hidden}
+.cover svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
+/* Unten bleibt ein Streifen in der Farbe der Kategorie sichtbar. */
+.cover img{position:absolute;inset:0;width:100%;height:calc(100% - 4px);object-fit:cover;background:var(--feld)}
 .zeile strong,.rangliste strong{display:block;line-height:1.25;overflow-wrap:anywhere}
 .zeile small,.rangliste small{color:var(--leise);font-size:14px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .note{font:700 34px/1 var(--schmal)}
@@ -63,10 +67,11 @@ textarea{resize:vertical;display:block}
 .umschalter [aria-pressed=true]{color:var(--bg)}
 .umschalter::before{content:"";position:absolute;top:4px;bottom:4px;left:4px;width:calc((100% - 8px - (var(--n) - 1)*4px)/var(--n));border-radius:7px;background:var(--ink);transform:translateX(calc(var(--i)*(100% + 4px)));transition:transform .35s var(--sanft)}
 #rangTitel+.umschalter{margin-top:14px}#kandidatenTitel{margin-top:26px}
-.rangliste li{display:grid;grid-template-columns:52px 1fr auto auto;gap:10px;align-items:center;min-height:66px;border-bottom:1px solid var(--linie);background:var(--bg)}
-.rangliste .platz{font:700 34px/1 var(--schmal);width:46px;height:46px;display:grid;place-items:center;border-radius:4px}
+.rangliste li{padding:8px 0;display:grid;grid-template-columns:62px 1fr auto auto;gap:10px;align-items:center;min-height:66px;border-bottom:1px solid var(--linie);background:var(--bg)}
+.rangbild{position:relative;width:52px;padding-left:6px}
+.rangliste .platz{position:absolute;left:0;bottom:-3px;font:700 22px/1 var(--schmal);min-width:28px;height:28px;padding:0 5px;display:grid;place-items:center;border-radius:6px;box-shadow:0 0 0 2px var(--bg)}
 .rangliste li:first-child{min-height:92px}.rangliste li:first-child strong{font:700 28px/1.05 var(--schmal)}
-.rangliste li:first-child .platz{height:72px;font-size:50px}
+.rangliste li:first-child .cover{width:56px;height:84px}.rangliste li:first-child .platz{font-size:30px;height:36px;min-width:34px}
 .rangliste li.zieht{background:var(--feld);position:relative;z-index:1;border-radius:8px;box-shadow:0 8px 24px #0004}
 .aktion{display:flex}
 .aktion button{width:44px;height:48px;border:0;background:none;font-size:22px;border-radius:8px}
@@ -104,6 +109,12 @@ label,.label{display:block;font-weight:600;margin:16px 0 6px}
 .tabellenkopf,.tabellenzeile{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:6px}
 .tabellenkopf{font-weight:600;margin:16px 0 6px}
 .tabellenzeile+.tabellenzeile{margin-top:6px}
+.coverwahl{display:flex;gap:14px;align-items:center}.coverwahl .knoepfe{margin:0;flex:1;gap:8px}.coverwahl .knoepfe button{min-height:44px;padding:0 10px;font-size:15px}
+#formCover .cover{width:64px;height:96px}
+.coverstreifen{display:flex;gap:10px;overflow-x:auto;padding:12px 0 4px;scroll-snap-type:x proximity}
+.coverstreifen button{flex:none;width:92px;padding:0;border:0;background:none;text-align:left;scroll-snap-align:start;align-self:flex-start}
+.coverstreifen .cover{width:92px;height:138px}.coverstreifen small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;font-size:13px;line-height:1.3;margin-top:6px}
+.schalter{display:flex;align-items:center;gap:12px;min-height:44px;margin:8px 0 0}.schalter input{width:26px;height:26px;min-height:0;flex:none;accent-color:var(--ink)}
 .hinweis{font-size:14px;margin:6px 0 0;color:var(--leise)}.hinweis.fehler{color:var(--fehler);font-weight:600}
 #meldung{position:fixed;z-index:3;left:var(--rand);right:var(--rand);bottom:calc(84px + var(--unten));max-width:560px;margin:auto;background:var(--ink);color:var(--bg);border-radius:10px;padding:6px 16px;min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:12px}
 #meldung button{border:0;background:none;font-weight:700;text-decoration:underline;min-height:44px}
