@@ -1,6 +1,6 @@
 'use strict';
 {
-const VERSION = 11; // immer zusammen mit CACHE in sw.js erhöhen
+const VERSION = 12; // immer zusammen mit CACHE in sw.js erhöhen
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
@@ -336,11 +336,11 @@ const datumText = e => e.datum ? new Date(e.datum + 'T12:00').toLocaleDateString
 const zusatz = e => [art === 'alle' ? ARTEN[e.art].name : '', datumText(e), e.notiz].filter(Boolean).join(' · ');
 const noteHtml = e => e.note ? `<span class="note">${e.note}</span>` : '<span class="note offen">offen</span>';
 
-const REITER = ['liste', 'top', 'flop', 'daten'];
+const REITER = ['liste', 'rang', 'statistik', 'daten'];
 let zuletzt = null, still = true; // still: Der ganze Bereich gleitet schon, Zeilen bewegen sich nicht extra
 
 function zeichnen() {
-  const reiter = REITER.indexOf(ansicht === 'rang' ? rang : ansicht);
+  const reiter = REITER.indexOf(ansicht);
   const richtung = !zuletzt ? 0 : Math.sign(reiter - zuletzt.reiter || jahr - zuletzt.jahr);
   still = !zuletzt || richtung !== 0;
 
@@ -364,12 +364,12 @@ function zeichnen() {
     zahl.classList.toggle('lang', mengen[i] > 99);
     if (!zuletzt) bewegen(b, { transform: 'translateY(100%)' }, { transform: 'none' }, 520, { delay: i * 60 });
   });
-  for (const v of ['liste', 'rang', 'daten']) $('ansicht-' + v).hidden = v !== ansicht;
-  $('kopf').hidden = ansicht === 'daten';
-  document.querySelectorAll('[data-ansicht]').forEach(b => b.dataset.ansicht === ansicht && (b.dataset.rang || rang) === rang ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  for (const v of REITER) $('ansicht-' + v).hidden = v !== ansicht;
+  $('kopf').hidden = ansicht === 'daten' || ansicht === 'statistik';
+  document.querySelectorAll('[data-ansicht]').forEach(b => b.dataset.ansicht === ansicht ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   strichSetzen();
   $('punkt').hidden = !backupFaellig();
-  ({ liste: zeichneListe, rang: zeichneRang, daten: zeichneDaten })[ansicht]();
+  ({ liste: zeichneListe, rang: zeichneRang, statistik: zeichneStatistik, daten: zeichneDaten })[ansicht]();
   if (richtung) bewegen($('ansicht-' + ansicht), { opacity: 0, transform: `translateX(${richtung * 32}px)` }, { opacity: 1, transform: 'none' }, 300);
   zuletzt = { reiter, jahr };
   still = false;
@@ -420,6 +420,7 @@ function zeichneRang() {
   const eigen = zeigtEigene(), da = eigeneGibtEs(), liste = rangliste(), alle = imJahr();
   const bewertet = alle.filter(e => e.note).length, k = rang === 'top' ? 'Top 10' : 'Flop 10';
   markieren($('modus'), b => (b.dataset.modus === 'eigen') === eigen);
+  markieren($('rangwahl'), b => b.dataset.rang === rang);
   $('rangTitel').textContent = rangName();
   const neue = da ? alle.filter(e => e.erstellt > daten.raenge[rangKey()].stand).length : 0;
   $('rangHinweis').textContent =
@@ -454,6 +455,53 @@ function zeichneDaten() {
   $('sichern').disabled = !n;
   $('coverAuto').checked = coverAn();
   $('installHinweis').hidden = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+}
+
+/* ---------- Statistik ---------- */
+
+// 2026 wurde erst zum Jahresende begonnen und ist unvollständig. Es zählt nirgends mit.
+const OHNE_STATISTIK = [2026];
+let statistikJahr = null; // null: alle Jahre
+
+const schnitt = liste => {
+  const b = liste.filter(e => e.note);
+  return b.length ? (b.reduce((s, e) => s + e.note, 0) / b.length).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '–';
+};
+
+function zeichneStatistik() {
+  const zaehlt = daten.eintraege.filter(e => !OHNE_STATISTIK.includes(e.jahr));
+  const ausgelassen = daten.eintraege.length - zaehlt.length;
+  const jahre = [...new Set(zaehlt.map(e => e.jahr))].sort((a, b) => b - a);
+  if (!jahre.includes(statistikJahr)) statistikJahr = null;
+  $('statistikJahr').hidden = !jahre.length;
+  $('statistikJahr').innerHTML = '<option value="">Alle Jahre</option>' + jahre.map(j => `<option${j === statistikJahr ? ' selected' : ''}>${j}</option>`).join('');
+  const fuss = ausgelassen ? `<p class="leise">${anzahl(ausgelassen, 'Eintrag', 'Einträge')} aus 2026 ${ausgelassen === 1 ? 'zählt' : 'zählen'} hier nicht mit, weil das Jahr unvollständig ist.</p>` : '';
+  if (!zaehlt.length) {
+    $('statistik').innerHTML = `<p>Hier erscheint deine Auswertung, sobald du etwas für ${Math.max(2027, jetztJahr())} einträgst.</p><p>Auch frühere Jahre zählen mit, wenn du sie nachträgst.</p>${fuss}`;
+    return;
+  }
+  const e = statistikJahr ? zaehlt.filter(x => x.jahr === statistikJahr) : zaehlt;
+  const balken = (name, n, max, farbe = '', extra = '') => `<li><span>${name}</span><span class="spur"><i class="${farbe}" style="width:${n ? Math.max(2, 100 * n / max) : 0}%"></i></span><span><b>${n}</b>${extra}</span></li>`;
+  const jeArt = Object.keys(ARTEN).map(a => e.filter(x => x.art === a)), maxArt = Math.max(...jeArt.map(l => l.length));
+  const jeNote = Array.from({ length: SKALA }, (_, i) => e.filter(x => x.note === SKALA - i).length), maxNote = Math.max(...jeNote);
+  const offen = e.filter(x => !x.note).length;
+  let verlauf;
+  if (statistikJahr) {
+    const monate = Array(12).fill(0);
+    e.forEach(x => { if (x.datum) monate[+x.datum.slice(5, 7) - 1]++; });
+    const max = Math.max(...monate), ohne = e.filter(x => !x.datum).length;
+    const lang = i => new Date(2000, i, 1).toLocaleDateString('de-DE', { month: 'long' });
+    verlauf = max ? `<h3>Nach Monat</h3><ol class="monate">${monate.map((n, i) => `<li aria-label="${lang(i)}: ${n}"><b aria-hidden="true">${n || ''}</b><div><i style="height:${100 * n / max}%"></i></div><span aria-hidden="true">${lang(i)[0]}</span></li>`).join('')}</ol>${ohne ? `<p class="leise">${ohne} ohne Datum, deshalb hier nicht dabei.</p>` : ''}` : '';
+  } else {
+    const max = Math.max(...jahre.map(j => zaehlt.filter(x => x.jahr === j).length));
+    verlauf = jahre.length < 2 ? '' : `<h3>Nach Jahr</h3><ul class="balken">${jahre.map(j => { const l = zaehlt.filter(x => x.jahr === j); return balken(j, l.length, max, '', `<small>Ø ${schnitt(l)}</small>`); }).join('')}</ul>`;
+  }
+  $('statistik').innerHTML = `<dl class="zahlen"><div><dt>Einträge</dt><dd>${e.length}</dd></div><div><dt>Ø Bewertung</dt><dd>${schnitt(e)}</dd></div><div><dt>Mit ${SKALA} bewertet</dt><dd>${jeNote[0]}</dd></div></dl>
+    <h3>Nach Kategorie</h3><ul class="balken">${Object.entries(ARTEN).map(([a, x], i) => balken(x.viele, jeArt[i].length, maxArt, a, jeArt[i].some(y => y.note) ? `<small>Ø ${schnitt(jeArt[i])}</small>` : '')).join('')}</ul>
+    <h3>Nach Bewertung</h3>${maxNote ? `<ul class="balken">${jeNote.map((n, i) => balken(`${SKALA - i} von ${SKALA}`, n, maxNote)).join('')}</ul>` : ''}${offen ? `<p class="leise">${anzahl(offen, 'Eintrag', 'Einträge')} ohne Bewertung.</p>` : ''}
+    ${verlauf}${fuss}`;
+  $('statistik').querySelectorAll('.spur i').forEach((b, i) => { b.style.transformOrigin = 'left'; bewegen(b, { transform: 'scaleX(0)' }, { transform: 'none' }, 500, { delay: i * 25 }); });
+  $('statistik').querySelectorAll('.monate i').forEach((b, i) => { b.style.transformOrigin = 'bottom'; bewegen(b, { transform: 'scaleY(0)' }, { transform: 'none' }, 500, { delay: i * 25 }); });
 }
 
 let meldungTimer;
@@ -752,7 +800,9 @@ const zuJahr = j => { jahr = j; zeichnen(); };
 $('jahrZurueck').onclick = () => zuJahr(jahr - 1);
 $('jahrVor').onclick = () => zuJahr(jahr + 1);
 $('neu').onclick = () => bogenOeffnen(null);
-document.querySelectorAll('[data-ansicht]').forEach(b => b.onclick = () => { ansicht = b.dataset.ansicht; rang = b.dataset.rang || rang; zeichnen(); scrollTo(0, 0); });
+document.querySelectorAll('[data-ansicht]').forEach(b => b.onclick = () => { ansicht = b.dataset.ansicht; zeichnen(); scrollTo(0, 0); });
+document.querySelectorAll('[data-rang]').forEach(b => b.onclick = () => { rang = b.dataset.rang; zeichnen(); });
+$('statistikJahr').onchange = e => { statistikJahr = +e.target.value || null; zeichneStatistik(); };
 document.querySelectorAll('[data-zu]').forEach(b => b.onclick = () => zu(b.closest('dialog')));
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('cancel', e => { e.preventDefault(); zu(d); }));
 // Ohne diesen Zuhörer zeigt iOS den gedrückten Zustand (:active) nicht an.

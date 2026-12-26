@@ -43,6 +43,10 @@
   </section>
 
   <section id="ansicht-rang" hidden>
+    <div class="umschalter" id="rangwahl" role="group" aria-label="Rangliste">
+      <button data-rang="top">Top 10</button>
+      <button data-rang="flop">Flop 10</button>
+    </div>
     <h2 id="rangTitel"></h2>
     <div class="umschalter" id="modus" role="group" aria-label="Art der Liste">
       <button data-modus="eigen">Meine Liste</button>
@@ -62,6 +66,11 @@
       <button id="rangTeilen">Liste teilen</button>
       <button id="rangWeg">Meine Liste löschen</button>
     </div>
+  </section>
+
+  <section id="ansicht-statistik" hidden>
+    <div class="statistikkopf"><h2>Statistik</h2><select id="statistikJahr" aria-label="Zeitraum"></select></div>
+    <div id="statistik"></div>
   </section>
 
   <section id="ansicht-daten" hidden>
@@ -89,9 +98,9 @@
 
 <nav aria-label="Hauptnavigation">
   <button data-ansicht="liste">Liste</button>
-  <button data-ansicht="rang" data-rang="top">Top 10</button>
+  <button data-ansicht="rang">Ranking</button>
   <button id="neu" class="plus" aria-label="Neuer Eintrag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20"/></svg></button>
-  <button data-ansicht="rang" data-rang="flop">Flop 10</button>
+  <button data-ansicht="statistik">Statistik</button>
   <button data-ansicht="daten">Backup<i id="punkt" hidden></i></button>
   <span id="strich" aria-hidden="true"></span>
 </nav>
