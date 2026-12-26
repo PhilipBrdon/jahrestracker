@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jahrestracker</title>
+<meta name="description" content="Filme, Spiele und Bücher eines Jahres festhalten, bewerten und zu Top 10 und Flop 10 ordnen.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15131a" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Jahrestracker">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="schrift.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="kopf">
+  <div class="jahr">
+    <button id="jahrZurueck" class="rund" aria-label="Ein Jahr zurück">‹</button>
+    <h1 id="jahr" aria-live="polite"></h1>
+    <button id="jahrVor" class="rund" aria-label="Ein Jahr vor">›</button>
+    <button id="alle" class="alle"></button>
+  </div>
+  <div id="podest" class="podest" role="group" aria-label="Kategorie wählen"></div>
+</header>
+
+<main>
+  <section id="ansicht-liste">
+    <div class="werkzeug">
+      <input id="suche" type="search" placeholder="Suchen" aria-label="Einträge durchsuchen" autocomplete="off">
+      <select id="sortierung" aria-label="Sortierung">
+        <option value="datum">Neueste</option>
+        <option value="gut">Beste</option>
+        <option value="schlecht">Schlechteste</option>
+        <option value="titel">A bis Z</option>
+        <option value="offen">Ohne Bewertung</option>
+      </select>
+    </div>
+    <ul id="liste" class="liste"></ul>
+  </section>
+
+  <section id="ansicht-rang" hidden>
+    <div class="umschalter" role="group" aria-label="Rangliste">
+      <button data-rang="top">Top 10</button>
+      <button data-rang="flop">Flop 10</button>
+    </div>
+    <h2 id="rangTitel"></h2>
+    <p id="rangHinweis" class="leise"></p>
+    <ol id="rangliste" class="rangliste"></ol>
+    <div class="knoepfe">
+      <button id="anpassen"></button>
+      <button id="rangTeilen">Liste teilen</button>
+      <button id="rangNeu">Wieder nach Bewertung</button>
+    </div>
+    <div id="kandidatenBlock" hidden>
+      <h3>Hinzufügen</h3>
+      <ul id="kandidaten" class="liste"></ul>
+    </div>
+  </section>
+
+  <section id="ansicht-daten" hidden>
+    <h2>Backup</h2>
+    <p>Deine Einträge liegen nur auf diesem Gerät. Sichere sie ab und zu, zum Beispiel in iCloud Drive.</p>
+    <p id="backupStand" class="stand"></p>
+    <div class="knoepfe">
+      <button id="sichern" class="voll">Backup speichern</button>
+      <button id="laden">Backup laden</button>
+      <input id="datei" type="file" accept=".json,.txt,application/json,text/plain" hidden>
+    </div>
+    <h2>Viele auf einmal nachtragen</h2>
+    <p>Füge eine Liste ein, ein Titel pro Zeile.</p>
+    <div class="knoepfe"><button id="sammelnOeffnen">Liste einfügen</button></div>
+    <div id="installHinweis">
+      <h2>Auf den Home-Bildschirm</h2>
+      <p>Tippe in Safari auf Teilen und dann auf „Zum Home-Bildschirm“. Öffne die App danach nur noch über das Symbol: Safari und das Symbol speichern getrennt.</p>
+    </div>
+  </section>
+</main>
+
+<nav aria-label="Hauptnavigation">
+  <button data-ansicht="liste">Liste</button>
+  <button id="neu" class="plus" aria-label="Neuer Eintrag">+</button>
+  <button data-ansicht="rang">Top &amp; Flop</button>
+  <button data-ansicht="daten">Backup<i id="punkt" hidden></i></button>
+</nav>
+
+<dialog id="bogen" aria-labelledby="bogenTitel">
+  <form id="formular" novalidate>
+    <div class="bogenkopf"><h2 id="bogenTitel"></h2><button type="button" class="zu" data-zu>Abbrechen</button></div>
+    <div class="arten" id="arten" role="radiogroup" aria-label="Kategorie"></div>
+    <label for="titel">Titel</label>
+    <input id="titel" autocomplete="off" autocapitalize="sentences" maxlength="200" enterkeyhint="done">
+    <p id="titelHinweis" class="hinweis" role="status"></p>
+    <span class="label" id="bewLabel">Bewertung</span>
+    <div class="noten" id="noten" role="group" aria-labelledby="bewLabel"></div>
+    <span class="label" id="wannLabel"></span>
+    <div class="umschalter" id="wann" role="group" aria-labelledby="wannLabel">
+      <button type="button" data-wann="heute">Heute</button>
+      <button type="button" data-wann="datum">Datum</button>
+      <button type="button" data-wann="jahr">Nur Jahr</button>
+    </div>
+    <input id="datum" type="date" aria-label="Datum">
+    <input id="nurJahr" type="number" inputmode="numeric" min="1900" max="2100" aria-label="Jahr">
+    <label for="notiz">Notiz</label>
+    <textarea id="notiz" rows="2" maxlength="2000"></textarea>
+    <div class="knoepfe">
+      <button type="submit" class="voll">Speichern</button>
+      <button type="button" id="naechster">Speichern und nächster</button>
+      <button type="button" id="loeschen">Löschen</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="sammelbogen" aria-labelledby="sammelTitel">
+  <form id="sammelformular" novalidate>
+    <div class="bogenkopf"><h2 id="sammelTitel"></h2><button type="button" class="zu" data-zu>Abbrechen</button></div>
+    <div class="arten" id="sammelArten" role="radiogroup" aria-label="Kategorie"></div>
+    <label for="sammeltext">Ein Titel pro Zeile, Bewertung nach einem Semikolon</label>
+    <textarea id="sammeltext" rows="8" placeholder="Erster Titel; 8&#10;Zweiter Titel; 3&#10;Dritter Titel"></textarea>
+    <p id="sammelStand" class="hinweis" role="status"></p>
+    <div class="knoepfe"><button type="submit" class="voll" id="sammelSpeichern"></button></div>
+  </form>
+</dialog>
+
+<dialog id="ladebogen" aria-labelledby="ladeTitel">
+  <div class="bogenkopf"><h2 id="ladeTitel">Backup laden</h2><button type="button" class="zu" data-zu>Abbrechen</button></div>
+  <p id="ladeText"></p>
+  <div class="knoepfe">
+    <button id="ladeMischen" class="voll">Zusammenführen</button>
+    <button id="ladeErsetzen">Alles ersetzen</button>
+  </div>
+</dialog>
+
+<div id="meldung" role="status" hidden><span></span><button hidden>Rückgängig</button></div>
+<script src="app.js"></script>
+</body>
+</html>

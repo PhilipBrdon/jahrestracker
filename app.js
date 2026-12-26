@@ -1,0 +1,432 @@
+'use strict';
+{
+const SCHLUESSEL = 'jahrestracker';
+const ARTEN = {
+  film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
+  spiel: { name: 'Spiel', viele: 'Spiele', wann: 'Gespielt' },
+  buch: { name: 'Buch', viele: 'Bücher', wann: 'Gelesen' },
+};
+const PLAETZE = 10;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const heute = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
+const jetztJahr = () => new Date().getFullYear();
+const neueId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const anzahl = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
+
+/* ---------- Daten ---------- */
+
+const leer = () => ({ eintraege: [], raenge: {}, backupAm: null, seitBackup: 0 });
+
+// Prüft Daten aus Speicher oder Backup und übernimmt nur gültige Felder.
+function pruefen(roh) {
+  if (!roh || !Array.isArray(roh.eintraege)) return null;
+  const gesehen = new Set();
+  const eintraege = roh.eintraege.flatMap(e => {
+    if (!e || !Object.hasOwn(ARTEN, e.art) || typeof e.titel !== 'string' || !e.titel.trim() || !Number.isInteger(e.jahr)) return [];
+    const id = typeof e.id === 'string' && e.id && !gesehen.has(e.id) ? e.id : neueId();
+    gesehen.add(id);
+    return [{
+      id, art: e.art, titel: e.titel.trim(), jahr: e.jahr,
+      datum: /^\d{4}-\d\d-\d\d$/.test(e.datum) ? e.datum : null,
+      note: Number.isInteger(e.note) && e.note >= 1 && e.note <= 10 ? e.note : null,
+      notiz: typeof e.notiz === 'string' ? e.notiz : '',
+      erstellt: Number(e.erstellt) || 0, geaendert: Number(e.geaendert) || 0,
+    }];
+  });
+  const raenge = {};
+  for (const [k, r] of Object.entries(roh.raenge || {})) {
+    if (/^\d+\|(alle|film|spiel|buch)\|(top|flop)$/.test(k) && Array.isArray(r?.ids))
+      raenge[k] = { ids: r.ids.filter(i => typeof i === 'string').slice(0, PLAETZE), stand: Number(r.stand) || 0 };
+  }
+  return { eintraege, raenge, backupAm: Number(roh.backupAm) || null, seitBackup: Number(roh.seitBackup) || 0 };
+}
+
+function lesen() {
+  let text = null;
+  try { text = localStorage.getItem(SCHLUESSEL); } catch { return leer(); }
+  if (!text) return leer();
+  try { const d = pruefen(JSON.parse(text)); if (d) return d; } catch {}
+  // Unlesbares nicht überschreiben, sondern beiseitelegen.
+  try { localStorage.setItem(`${SCHLUESSEL}-defekt-${Date.now()}`, text); } catch {}
+  return leer();
+}
+
+function schreiben() {
+  try { localStorage.setItem(SCHLUESSEL, JSON.stringify(daten)); return true; }
+  catch { melden('Speichern fehlgeschlagen. Bitte sofort ein Backup machen.'); return false; }
+}
+
+let daten = lesen();
+let ansicht = 'liste', jahr = jetztJahr(), art = 'alle', rang = 'top', bearbeiten = false;
+
+function aendern(fn, n = 1) {
+  fn();
+  daten.seitBackup += n;
+  const ok = schreiben();
+  zeichnen();
+  return ok;
+}
+
+const imJahr = (j = jahr, a = art) => daten.eintraege.filter(e => e.jahr === j && (a === 'alle' || e.art === a));
+
+/* ---------- Ranglisten ---------- */
+
+const rangKey = (k = rang) => `${jahr}|${art}|${k}`;
+const manuell = k => {
+  const r = daten.raenge[rangKey(k)];
+  if (!r) return null;
+  const pool = new Map(imJahr().map(e => [e.id, e]));
+  return r.ids.map(i => pool.get(i)).filter(Boolean);
+};
+
+function rangliste(k = rang) {
+  const eigene = manuell(k);
+  if (eigene) return eigene;
+  const andere = manuell(k === 'top' ? 'flop' : 'top');
+  const belegt = new Set((andere || []).map(e => e.id));
+  const rest = imJahr().filter(e => e.note && !belegt.has(e.id))
+    .sort((a, b) => b.note - a.note || a.titel.localeCompare(b.titel, 'de'));
+  // Unter 20 Bewertungen wird geteilt, damit nichts zugleich Top und Flop ist.
+  const halb = k === 'top' ? Math.ceil(rest.length / 2) : Math.floor(rest.length / 2);
+  const n = Math.min(PLAETZE, andere ? rest.length : halb);
+  if (!n) return [];
+  return k === 'top' ? rest.slice(0, n) : rest.slice(-n).reverse();
+}
+
+const rangSetzen = ids => aendern(() => { daten.raenge[rangKey()] = { ids: ids.slice(0, PLAETZE), stand: Date.now() }; });
+
+/* ---------- Anzeige ---------- */
+
+const datumText = e => e.datum ? new Date(e.datum + 'T12:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'long' }) : '';
+const zusatz = e => [art === 'alle' ? ARTEN[e.art].name : '', datumText(e), e.notiz].filter(Boolean).join(' · ');
+const noteHtml = e => e.note ? `<span class="note">${e.note}</span>` : '<span class="note offen">offen</span>';
+
+function zeichnen() {
+  $('jahr').textContent = jahr;
+  $('jahrVor').disabled = jahr >= jetztJahr();
+  const mengen = Object.keys(ARTEN).map(a => imJahr(jahr, a).length), max = Math.max(...mengen, 1);
+  $('alle').textContent = `Alle ${mengen.reduce((a, b) => a + b)}`;
+  $('alle').setAttribute('aria-pressed', art === 'alle');
+  Object.keys(ARTEN).forEach((a, i) => {
+    const b = $('podest').children[i];
+    b.style.height = 88 + 78 * mengen[i] / max + 'px';
+    b.classList.toggle('blass', art !== 'alle' && art !== a);
+    b.setAttribute('aria-pressed', art === a);
+    b.querySelector('b').textContent = mengen[i];
+  });
+  for (const v of ['liste', 'rang', 'daten']) $('ansicht-' + v).hidden = v !== ansicht;
+  $('kopf').hidden = ansicht === 'daten';
+  document.querySelectorAll('[data-ansicht]').forEach(b => b.dataset.ansicht === ansicht ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  $('punkt').hidden = !backupFaellig();
+  ({ liste: zeichneListe, rang: zeichneRang, daten: zeichneDaten })[ansicht]();
+}
+
+function zeichneListe() {
+  const alle = imJahr(), q = $('suche').value.trim().toLocaleLowerCase('de'), s = $('sortierung').value;
+  let treffer = alle.filter(e => !q || (e.titel + ' ' + e.notiz).toLocaleLowerCase('de').includes(q));
+  if (s === 'offen') treffer = treffer.filter(e => !e.note);
+  const titel = (a, b) => a.titel.localeCompare(b.titel, 'de');
+  treffer.sort({
+    datum: (a, b) => (b.datum || '').localeCompare(a.datum || '') || b.erstellt - a.erstellt,
+    gut: (a, b) => (b.note || 0) - (a.note || 0) || titel(a, b),
+    schlecht: (a, b) => (a.note || 11) - (b.note || 11) || titel(a, b),
+    titel, offen: titel,
+  }[s]);
+  document.querySelector('.werkzeug').hidden = !alle.length;
+  if (treffer.length) {
+    $('liste').innerHTML = treffer.map(e => `<li><button class="zeile" data-id="${esc(e.id)}"><i class="${e.art}"></i><span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}</button></li>`).join('');
+    return;
+  }
+  const was = art === 'alle' ? 'Einträge' : ARTEN[art].viele;
+  const vorjahr = Math.max(...daten.eintraege.map(e => e.jahr).filter(j => j < jahr));
+  $('liste').innerHTML = alle.length
+    ? `<li class="leer">${s === 'offen' && !q ? 'Alles bewertet.' : 'Nichts gefunden.'}</li>`
+    : `<li class="leer"><h2>Noch keine ${was} für ${jahr}</h2><p>Tippe unten auf +, um den ersten Eintrag anzulegen.</p><div class="knoepfe"><button data-sammeln>Mehrere nachtragen</button>${vorjahr > 0 ? `<button data-jahr="${vorjahr}">${vorjahr} ansehen</button>` : ''}</div></li>`;
+}
+
+function zeichneRang() {
+  const liste = rangliste(), eigen = !!daten.raenge[rangKey()], bewertet = imJahr().filter(e => e.note).length;
+  document.querySelectorAll('[data-rang]').forEach(b => b.setAttribute('aria-pressed', b.dataset.rang === rang));
+  $('rangTitel').textContent = rangName();
+  const neue = eigen ? imJahr().filter(e => e.erstellt > daten.raenge[rangKey()].stand).length : 0;
+  $('rangHinweis').textContent =
+    eigen ? 'Von dir angepasst.' + (neue ? ` Seitdem ${neue === 1 ? 'kam 1 Eintrag' : `kamen ${neue} Einträge`} dazu.` : '')
+    : !bewertet ? 'Sobald du Einträge bewertest, entsteht hier deine Liste.'
+    : bewertet < 2 * PLAETZE ? `Nach Bewertung sortiert. Ab ${2 * PLAETZE} bewerteten Einträgen sind Top und Flop voll, bisher sind es ${bewertet}.`
+    : 'Nach Bewertung sortiert. Bei Gleichstand entscheidest du über „Anpassen“.';
+  $('rangliste').innerHTML = liste.map((e, i) => `<li data-id="${esc(e.id)}"><span class="platz ${e.art}">${i + 1}</span><span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}${bearbeiten ? `<span class="aktion"><button data-weg aria-label="${esc(e.titel)} entfernen">×</button><button class="griff" aria-label="${esc(e.titel)} verschieben, Pfeiltasten hoch und runter">≡</button></span>` : ''}</li>`).join('');
+  $('anpassen').textContent = bearbeiten ? 'Fertig' : 'Anpassen';
+  $('anpassen').hidden = !imJahr().length;
+  $('rangTeilen').hidden = !liste.length || bearbeiten;
+  $('rangNeu').hidden = !eigen;
+  $('kandidatenBlock').hidden = !bearbeiten;
+  if (!bearbeiten) return;
+  const drin = new Set(liste.map(e => e.id));
+  const rest = imJahr().filter(e => !drin.has(e.id)).sort((a, b) => rang === 'top' ? (b.note || 0) - (a.note || 0) : (a.note || 11) - (b.note || 11));
+  $('kandidaten').innerHTML = liste.length >= PLAETZE ? `<li class="leer">Die Liste ist voll. Entferne zuerst einen Platz.</li>`
+    : rest.map(e => `<li><button class="zeile" data-dazu="${esc(e.id)}"><i class="${e.art}"></i><span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}</button></li>`).join('') || '<li class="leer">Keine weiteren Einträge.</li>';
+}
+
+const rangName = () => `${rang === 'top' ? 'Top' : 'Flop'} 10 ${art === 'alle' ? 'gesamt' : ARTEN[art].viele} ${jahr}`;
+const backupFaellig = () => daten.seitBackup >= 10 || (daten.seitBackup > 0 && daten.backupAm && Date.now() - daten.backupAm > 30 * 864e5);
+
+function zeichneDaten() {
+  const n = daten.eintraege.length;
+  $('backupStand').textContent = !n ? 'Noch keine Einträge.' :
+    `${anzahl(n, 'Eintrag', 'Einträge')}. ` + (daten.backupAm
+      ? `Letztes Backup am ${new Date(daten.backupAm).toLocaleDateString('de-DE')}, seitdem ${anzahl(daten.seitBackup, 'Änderung', 'Änderungen')}.`
+      : 'Noch kein Backup gemacht.');
+  $('sichern').disabled = !n;
+  $('installHinweis').hidden = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+}
+
+let meldungTimer;
+function melden(text, zurueck) {
+  const [s, b] = $('meldung').children;
+  s.textContent = text; b.hidden = !zurueck; $('meldung').hidden = false;
+  b.onclick = () => { $('meldung').hidden = true; zurueck(); };
+  clearTimeout(meldungTimer);
+  meldungTimer = setTimeout(() => { $('meldung').hidden = true; }, zurueck ? 7000 : 3500);
+}
+
+/* ---------- Eintrag anlegen und ändern ---------- */
+
+let form = null; // { id, art, note, wann }
+
+const artKnoepfe = aktiv => Object.entries(ARTEN).map(([k, a]) => `<button type="button" role="radio" class="${k}" data-art="${k}" aria-checked="${k === aktiv}">${a.name}</button>`).join('');
+
+function bogenOeffnen(e) {
+  form = e ? { id: e.id, art: e.art, note: e.note, wann: e.datum ? 'datum' : 'jahr' }
+    : { id: null, art: art === 'alle' ? 'film' : art, note: null, wann: jahr === jetztJahr() ? 'heute' : 'jahr' };
+  $('titel').value = e?.titel || '';
+  $('notiz').value = e?.notiz || '';
+  $('datum').value = e?.datum || (jahr === jetztJahr() ? heute() : `${jahr}-12-31`);
+  $('nurJahr').value = e?.jahr || jahr;
+  $('bogenTitel').textContent = e ? 'Eintrag ändern' : 'Neuer Eintrag';
+  $('naechster').hidden = !!e; $('loeschen').hidden = !e;
+  $('noten').innerHTML = Array.from({ length: 10 }, (_, i) => `<button type="button" data-note="${i + 1}">${i + 1}</button>`).join('');
+  bogenZeichnen();
+  $('bogen').showModal();
+  if (!e) $('titel').focus();
+}
+
+function bogenZeichnen() {
+  $('arten').innerHTML = artKnoepfe(form.art);
+  $('wannLabel').textContent = ARTEN[form.art].wann;
+  $('noten').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.note === form.note));
+  $('wann').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.wann === form.wann));
+  $('datum').hidden = form.wann !== 'datum';
+  $('nurJahr').hidden = form.wann !== 'jahr';
+  doppeltPruefen();
+}
+
+function hinweis(text, fehler) {
+  $('titelHinweis').textContent = text;
+  $('titelHinweis').classList.toggle('fehler', !!fehler);
+}
+
+const gleich = (a, b) => a.trim().toLocaleLowerCase('de') === b.trim().toLocaleLowerCase('de');
+function doppeltPruefen() {
+  const d = daten.eintraege.find(e => e.id !== form.id && e.art === form.art && gleich(e.titel, $('titel').value));
+  hinweis(d ? `Schon ${d.jahr} eingetragen${d.note ? ` mit ${d.note}` : ''}.` : '');
+}
+
+function bogenSpeichern(weiter) {
+  const titel = $('titel').value.trim();
+  if (!titel) { hinweis('Bitte einen Titel eingeben.', true); $('titel').focus(); return; }
+  const datum = form.wann === 'heute' ? heute() : form.wann === 'datum' ? $('datum').value : null;
+  const j = datum ? +datum.slice(0, 4) : +$('nurJahr').value;
+  if (form.wann === 'datum' && !datum || !Number.isInteger(j) || j < 1900 || j > 2100) {
+    hinweis(form.wann === 'datum' ? 'Bitte ein gültiges Datum wählen.' : 'Bitte ein Jahr zwischen 1900 und 2100 eingeben.', true); return;
+  }
+  const werte = { art: form.art, titel, note: form.note, datum, jahr: j, notiz: $('notiz').value.trim(), geaendert: Date.now() };
+  const ok = aendern(() => {
+    const alt = daten.eintraege.find(e => e.id === form.id);
+    if (alt) Object.assign(alt, werte); else daten.eintraege.push({ id: neueId(), ...werte, erstellt: Date.now() });
+  });
+  if (!ok) return;
+  if (weiter) {
+    form.note = null; $('titel').value = ''; $('notiz').value = '';
+    bogenZeichnen(); hinweis(`„${titel}“ gespeichert.`); $('titel').focus();
+  } else {
+    $('bogen').close();
+    melden(j === jahr ? 'Gespeichert.' : `Unter ${j} gespeichert.`);
+  }
+}
+
+$('arten').onclick = e => { const a = e.target.dataset.art; if (a) { form.art = a; bogenZeichnen(); } };
+$('noten').onclick = e => { const n = +e.target.dataset.note; if (n) { form.note = form.note === n ? null : n; bogenZeichnen(); } };
+$('wann').onclick = e => { const w = e.target.dataset.wann; if (w) { form.wann = w; bogenZeichnen(); } };
+$('titel').oninput = doppeltPruefen;
+$('formular').onsubmit = e => { e.preventDefault(); bogenSpeichern(false); };
+$('naechster').onclick = () => bogenSpeichern(true);
+$('loeschen').onclick = () => {
+  const alt = daten.eintraege.find(e => e.id === form.id);
+  $('bogen').close();
+  if (!alt) return;
+  aendern(() => { daten.eintraege = daten.eintraege.filter(e => e.id !== alt.id); });
+  melden(`„${alt.titel}“ gelöscht.`, () => aendern(() => { daten.eintraege.push(alt); }));
+};
+
+/* ---------- Viele auf einmal ---------- */
+
+let sammelArt = 'film';
+const zerlegen = text => text.split('\n').map(z => z.trim()).filter(Boolean).map(z => {
+  const m = z.match(/^(.*\S)\s*[;|\t]\s*(10|[1-9])$/);
+  return m ? { titel: m[1], note: +m[2] } : { titel: z.replace(/\s*[;|]\s*$/, ''), note: null };
+}).filter(z => z.titel);
+
+function sammelZeichnen() {
+  const z = zerlegen($('sammeltext').value), mit = z.filter(x => x.note).length;
+  $('sammelArten').innerHTML = artKnoepfe(sammelArt);
+  $('sammelStand').textContent = z.length ? `${anzahl(z.length, 'Titel', 'Titel')} erkannt, ${mit} mit Bewertung.` : '';
+  $('sammelSpeichern').textContent = z.length ? `${z.length} speichern` : 'Speichern';
+  $('sammelSpeichern').disabled = !z.length;
+}
+function sammelOeffnen() {
+  if (art !== 'alle') sammelArt = art;
+  $('sammelTitel').textContent = `Nachtragen für ${jahr}`;
+  sammelZeichnen();
+  $('sammelbogen').showModal();
+}
+$('sammelArten').onclick = e => { const a = e.target.dataset.art; if (a) { sammelArt = a; sammelZeichnen(); } };
+$('sammeltext').oninput = sammelZeichnen;
+$('sammelnOeffnen').onclick = sammelOeffnen;
+$('sammelformular').onsubmit = e => {
+  e.preventDefault();
+  const z = zerlegen($('sammeltext').value), t = Date.now();
+  if (!z.length) return;
+  const neu = z.map((x, i) => ({ id: neueId(), art: sammelArt, titel: x.titel.slice(0, 200), note: x.note, datum: null, jahr, notiz: '', erstellt: t + i, geaendert: t }));
+  if (!aendern(() => { daten.eintraege.push(...neu); ansicht = 'liste'; }, neu.length)) return;
+  zeichnen();
+  $('sammeltext').value = ''; $('sammelbogen').close();
+  const ids = new Set(neu.map(x => x.id));
+  melden(`${anzahl(neu.length, 'Eintrag', 'Einträge')} gespeichert.`, () => aendern(() => { daten.eintraege = daten.eintraege.filter(x => !ids.has(x.id)); }));
+};
+
+/* ---------- Backup ---------- */
+
+async function sichern() {
+  const inhalt = JSON.stringify({ app: 'jahrestracker', version: 1, eintraege: daten.eintraege, raenge: daten.raenge }, null, 1);
+  const datei = new File([inhalt], `jahrestracker-${heute()}.json`, { type: 'application/json' });
+  if (navigator.canShare?.({ files: [datei] })) {
+    try { await navigator.share({ files: [datei] }); }
+    catch (f) { if (f.name === 'AbortError') return; herunterladen(datei); }
+  } else herunterladen(datei);
+  daten.backupAm = Date.now(); daten.seitBackup = 0;
+  schreiben(); zeichnen(); melden('Backup erstellt.');
+}
+function herunterladen(datei) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(datei); a.download = datei.name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+let geladen = null;
+$('sichern').onclick = sichern;
+$('laden').onclick = () => $('datei').click();
+$('datei').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try { geladen = pruefen(JSON.parse(await f.text())); } catch { geladen = null; }
+  if (!geladen) { melden('Diese Datei ist kein Backup dieser App.'); return; }
+  const n = daten.eintraege.length;
+  $('ladeText').textContent = `Das Backup enthält ${anzahl(geladen.eintraege.length, 'Eintrag', 'Einträge')}, auf diesem Gerät ${n === 1 ? 'ist' : 'sind'} ${n}. Zusammenführen behält beides, bei Unterschieden gilt die neuere Fassung.`;
+  $('ladeErsetzen').hidden = !n;
+  $('ladebogen').showModal();
+};
+function uebernehmen(neu) {
+  const alt = daten;
+  daten = neu; $('ladebogen').close(); 
+  if (!schreiben()) { daten = alt; zeichnen(); return; }
+  zeichnen();
+  melden('Backup geladen.', () => { daten = alt; schreiben(); zeichnen(); });
+}
+$('ladeErsetzen').onclick = () => uebernehmen({ ...geladen, backupAm: Date.now(), seitBackup: 0 });
+$('ladeMischen').onclick = () => {
+  const m = new Map(daten.eintraege.map(e => [e.id, e]));
+  for (const e of geladen.eintraege) if (!m.has(e.id) || m.get(e.id).geaendert < e.geaendert) m.set(e.id, e);
+  const raenge = { ...daten.raenge };
+  for (const [k, r] of Object.entries(geladen.raenge)) if (!raenge[k] || raenge[k].stand < r.stand) raenge[k] = r;
+  uebernehmen({ ...daten, eintraege: [...m.values()], raenge, seitBackup: daten.seitBackup + 1 });
+};
+
+/* ---------- Bedienung ---------- */
+
+$('podest').innerHTML = Object.entries(ARTEN).map(([k, a]) => `<button class="${k}" data-art="${k}"><b></b><span>${a.viele}</span></button>`).join('');
+$('podest').onclick = e => { const a = e.target.closest('button')?.dataset.art; if (a) { art = art === a ? 'alle' : a; bearbeiten = false; zeichnen(); } };
+$('alle').onclick = () => { art = 'alle'; bearbeiten = false; zeichnen(); };
+const zuJahr = j => { jahr = j; bearbeiten = false; zeichnen(); };
+$('jahrZurueck').onclick = () => zuJahr(jahr - 1);
+$('jahrVor').onclick = () => zuJahr(jahr + 1);
+$('neu').onclick = () => bogenOeffnen(null);
+document.querySelectorAll('[data-ansicht]').forEach(b => b.onclick = () => { ansicht = b.dataset.ansicht; bearbeiten = false; zeichnen(); scrollTo(0, 0); });
+document.querySelectorAll('[data-zu]').forEach(b => b.onclick = () => b.closest('dialog').close());
+$('suche').oninput = zeichneListe;
+$('sortierung').onchange = zeichneListe;
+$('liste').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.id) bogenOeffnen(daten.eintraege.find(x => x.id === b.dataset.id));
+  else if (b.dataset.jahr) zuJahr(+b.dataset.jahr);
+  else sammelOeffnen();
+};
+document.querySelectorAll('[data-rang]').forEach(b => b.onclick = () => { rang = b.dataset.rang; bearbeiten = false; zeichnen(); });
+$('anpassen').onclick = () => { bearbeiten = !bearbeiten; zeichnen(); };
+$('rangNeu').onclick = () => {
+  const k = rangKey(), alt = daten.raenge[k];
+  aendern(() => { delete daten.raenge[k]; });
+  melden('Wieder nach Bewertung sortiert.', () => aendern(() => { daten.raenge[k] = alt; }));
+};
+$('kandidaten').onclick = e => { const id = e.target.closest('button')?.dataset.dazu; if (id) rangSetzen([...rangliste().map(x => x.id), id]); };
+$('rangTeilen').onclick = async () => {
+  const text = [rangName(), ...rangliste().map((e, i) => `${i + 1}. ${e.titel}${e.note ? ` (${e.note}/10)` : ''}`)].join('\n');
+  try {
+    if (navigator.share) await navigator.share({ text });
+    else { await navigator.clipboard.writeText(text); melden('Liste kopiert.'); }
+  } catch (f) { if (f.name !== 'AbortError') melden('Teilen hat nicht geklappt.'); }
+};
+
+// Reihenfolge ändern: am Griff ziehen oder Pfeiltasten.
+const ol = $('rangliste');
+const idsAusDom = () => [...ol.children].map(l => l.dataset.id);
+ol.onclick = e => { if ('weg' in e.target.dataset) { const id = e.target.closest('li').dataset.id; rangSetzen(rangliste().map(x => x.id).filter(x => x !== id)); } };
+ol.addEventListener('pointerdown', e => {
+  if (!e.target.classList.contains('griff')) return;
+  e.preventDefault();
+  const li = e.target.closest('li'), vorher = idsAusDom().join();
+  li.classList.add('zieht');
+  // Am Fenster lauschen: Beim Umhängen im DOM ginge ein Pointer-Capture verloren.
+  const bewegen = ev => {
+    const ziel = [...ol.children].find(l => { const r = l.getBoundingClientRect(); return l !== li && ev.clientY > r.top && ev.clientY < r.bottom; });
+    if (ziel) {
+      const runter = li.compareDocumentPosition(ziel) & Node.DOCUMENT_POSITION_FOLLOWING, r = ziel.getBoundingClientRect(), mitte = r.top + r.height / 2;
+      if (runter ? ev.clientY > mitte : ev.clientY < mitte) ziel[runter ? 'after' : 'before'](li);
+    }
+    if (ev.clientY < 90) scrollBy(0, -10); else if (ev.clientY > innerHeight - 130) scrollBy(0, 10);
+  };
+  const ende = () => {
+    removeEventListener('pointermove', bewegen); removeEventListener('pointerup', ende); removeEventListener('pointercancel', ende);
+    li.classList.remove('zieht');
+    if (idsAusDom().join() !== vorher) rangSetzen(idsAusDom());
+  };
+  addEventListener('pointermove', bewegen); addEventListener('pointerup', ende); addEventListener('pointercancel', ende);
+});
+ol.addEventListener('keydown', e => {
+  if (!e.target.classList.contains('griff') || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+  e.preventDefault();
+  const ids = idsAusDom(), i = ids.indexOf(e.target.closest('li').dataset.id), z = i + (e.key === 'ArrowUp' ? -1 : 1);
+  if (z < 0 || z >= ids.length) return;
+  [ids[i], ids[z]] = [ids[z], ids[i]];
+  rangSetzen(ids);
+  ol.children[z].querySelector('.griff').focus();
+});
+
+// Zweites Fenster hat gespeichert: Stand übernehmen statt überschreiben.
+addEventListener('storage', e => { if (e.key === SCHLUESSEL) { daten = lesen(); zeichnen(); } });
+
+zeichnen();
+navigator.storage?.persist?.().catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
+}
