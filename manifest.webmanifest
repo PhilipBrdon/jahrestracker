@@ -1,7 +1,7 @@
 {
   "name": "Jahrestracker",
   "short_name": "Jahrestracker",
-  "description": "Filme, Spiele und Bücher eines Jahres mit Top 10 und Flop 10",
+  "description": "Filme, Serien, Spiele und Bücher eines Jahres mit Top 10 und Flop 10",
   "lang": "de",
   "id": "./",
   "start_url": "./",

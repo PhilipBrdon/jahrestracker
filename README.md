@@ -1,6 +1,6 @@
 # Jahrestracker
 
-Web-App für gesehene Filme, gespielte Spiele und gelesene Bücher, mit Top 10 und Flop 10 pro Jahr. Reines HTML, CSS und JavaScript, ohne Build-Schritt und ohne Server.
+Web-App für gesehene Filme und Serien, gespielte Spiele und gelesene Bücher, mit Top 10 und Flop 10 pro Jahr. Reines HTML, CSS und JavaScript, ohne Build-Schritt und ohne Server.
 
 **Veröffentlichen:** Alle Dateien ins Hauptverzeichnis eines öffentlichen GitHub-Repositorys legen, dann unter Settings > Pages den Branch `main` und den Ordner `/ (root)` wählen.
 

@@ -3,6 +3,7 @@
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
+  serie: { name: 'Serie', viele: 'Serien', wann: 'Gesehen' },
   spiel: { name: 'Spiel', viele: 'Spiele', wann: 'Gespielt' },
   buch: { name: 'Buch', viele: 'Bücher', wann: 'Gelesen' },
 };
@@ -36,7 +37,7 @@ function pruefen(roh) {
   });
   const raenge = {};
   for (const [k, r] of Object.entries(roh.raenge || {})) {
-    if (/^\d+\|(alle|film|spiel|buch)\|(top|flop)$/.test(k) && Array.isArray(r?.ids))
+    if (/^\d+\|(alle|film|serie|spiel|buch)\|(top|flop)$/.test(k) && Array.isArray(r?.ids))
       raenge[k] = { ids: r.ids.filter(i => typeof i === 'string').slice(0, PLAETZE), stand: Number(r.stand) || 0 };
   }
   return { eintraege, raenge, backupAm: Number(roh.backupAm) || null, seitBackup: Number(roh.seitBackup) || 0 };
@@ -276,7 +277,7 @@ $('loeschen').onclick = () => {
 const ENTWURF = SCHLUESSEL + '-entwurf';
 const MIN_ZEILEN = 5;
 let sammelArt = 'film';
-const entwurf = { film: [], spiel: [], buch: [] };
+const entwurf = Object.fromEntries(Object.keys(ARTEN).map(a => [a, []]));
 try {
   const alt = JSON.parse(localStorage.getItem(ENTWURF)) || {};
   for (const a in entwurf) if (Array.isArray(alt[a])) entwurf[a] = alt[a].map(z => ({ titel: String(z?.titel ?? ''), note: Number.isInteger(z?.note) && z.note >= 1 && z.note <= 10 ? z.note : null }));

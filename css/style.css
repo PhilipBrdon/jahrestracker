@@ -1,9 +1,9 @@
 @font-face{font-family:"Barlow Condensed";font-weight:700;src:url(../schrift.woff2) format("woff2");font-display:swap}
 :root{color-scheme:light dark;--bg:#fff;--ink:#17151c;--leise:#5f5b68;--linie:#dcd9e0;--feld:#f1eff3;
-  --film:#d7263d;--spiel:#2747e0;--buch:#ffb703;--fehler:#b3142b;
+  --film:#d7263d;--serie:#007f75;--spiel:#2747e0;--buch:#ffb703;--fehler:#b3142b;
   --unten:env(safe-area-inset-bottom,0px);--rand:max(16px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));
   --schmal:"Barlow Condensed","Arial Narrow",sans-serif}
-@media(prefers-color-scheme:dark){:root{--bg:#15131a;--ink:#f6f4f8;--leise:#aca7b6;--linie:#3a3644;--feld:#26232e;--film:#dc3047;--spiel:#4461f2;--fehler:#ff8494}}
+@media(prefers-color-scheme:dark){:root{--bg:#15131a;--ink:#f6f4f8;--leise:#aca7b6;--linie:#3a3644;--feld:#26232e;--film:#dc3047;--serie:#00877c;--spiel:#4461f2;--fehler:#ff8494}}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
@@ -25,13 +25,13 @@ h1{font-size:clamp(68px,21vw,104px);line-height:.95;font-variant-numeric:tabular
 .alle[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 
 /* Das Podest zeigt die Mengen und ist zugleich der Kategoriefilter. */
-.podest{display:grid;grid-template-columns:repeat(3,1fr);align-items:end;height:172px}
+.podest{display:grid;grid-template-columns:repeat(4,1fr);align-items:end;height:172px}
 .podest button{border:0;border-radius:0;text-align:left;padding:8px 10px 10px 14px;display:flex;flex-direction:column;justify-content:space-between;transition:height .3s,opacity .2s}
 .podest button:first-child{padding-left:var(--rand)}
 .podest b{font:700 46px/.9 var(--schmal)}
 .podest span{font-weight:600}
 .podest button.blass{opacity:.32}
-.film{background:var(--film);color:#fff}.spiel{background:var(--spiel);color:#fff}.buch{background:var(--buch);color:#17151c}
+.film{background:var(--film);color:#fff}.serie{background:var(--serie);color:#fff}.spiel{background:var(--spiel);color:#fff}.buch{background:var(--buch);color:#17151c}
 .podest :focus-visible{outline-offset:-5px;outline-color:currentColor}
 
 main{padding:20px var(--rand)}
@@ -80,8 +80,8 @@ dialog::backdrop{background:#0009}
 .bogenkopf{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
 .zu{min-height:44px;border:0;background:none;font-weight:600;padding:0}
 label,.label{display:block;font-weight:600;margin:16px 0 6px}
-.arten{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.arten button{min-height:48px;border:0;border-radius:8px;font-weight:600}
+.arten{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.arten button{padding:0 2px;font-size:15px;white-space:nowrap;min-height:48px;border:0;border-radius:8px;font-weight:600}
 .arten button[aria-checked=false]{background:var(--feld);color:var(--ink)}
 .noten{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 .noten button{min-height:46px;border:0;border-radius:8px;background:var(--feld);font:700 26px/1 var(--schmal)}
