@@ -482,9 +482,18 @@ addEventListener('storage', e => { if (e.key === SCHLUESSEL) { daten = lesen(); 
 zeichnen();
 navigator.storage?.persist?.().catch(() => {});
 if ('serviceWorker' in navigator) {
-  // Neue Fassung sofort zeigen, aber nie mitten in einer Eingabe neu laden.
+  // Neue Fassung sofort zeigen, bei offener Eingabe erst nach dem Schließen.
   const vorher = navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (vorher && !document.querySelector('dialog[open]')) location.reload(); });
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  let laedt = false;
+  const neuLaden = () => { if (!laedt && !document.querySelector('dialog[open]')) { laedt = true; location.reload(); } };
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!vorher) return;
+    document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => setTimeout(neuLaden, 300)));
+    neuLaden();
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    // Vom Home-Bildschirm aus wird die App oft nur fortgesetzt statt neu geladen.
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {});
 }
 }

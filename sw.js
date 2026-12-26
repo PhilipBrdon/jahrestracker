@@ -1,6 +1,6 @@
 // Hält die App offline verfügbar. Einträge liegen nicht hier, sondern im localStorage.
 const PREFIX = 'jahrestracker-';
-const CACHE = PREFIX + 'v2';
+const CACHE = PREFIX + 'v3';
 const FILES = ['./', 'index.html', 'js/app.js', 'css/style.css', 'schrift.woff2', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -9,9 +9,14 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   // Nur eigene alte Caches löschen: github.io-Seiten eines Kontos teilen sich den Speicher.
-  e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k.startsWith(PREFIX) && k !== CACHE).map(k => caches.delete(k))))
-    .then(() => self.clients.claim()));
+  e.waitUntil((async () => {
+    const alte = (await caches.keys()).filter(k => k.startsWith(PREFIX) && k !== CACHE);
+    await Promise.all(alte.map(k => caches.delete(k)));
+    await self.clients.claim();
+    // Seiten der ersten Fassung laden sich nicht selbst neu, spätere schon (siehe js/app.js).
+    if (alte.includes(PREFIX + 'v1'))
+      for (const c of await self.clients.matchAll({ type: 'window' })) c.navigate(c.url).catch(() => {});
+  })());
 });
 
 // Nur aus dem Cache antworten, damit nie Dateien zweier Fassungen gemischt werden.
