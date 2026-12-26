@@ -1,12 +1,18 @@
 'use strict';
 {
-const VERSION = 8; // immer zusammen mit CACHE in sw.js erhöhen
+const VERSION = 9; // immer zusammen mit CACHE in sw.js erhöhen
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
   serie: { name: 'Serie', viele: 'Serien', wann: 'Gesehen' },
   spiel: { name: 'Spiel', viele: 'Spiele', wann: 'Gespielt' },
   buch: { name: 'Buch', viele: 'Bücher', wann: 'Gelesen' },
+};
+const ICONS = {
+  film: '<path d="M3 10h18v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10 2.3 6.6l17.6-3.7.7 3.4z"/><path d="m7.6 5.5 2.6 2.9M13 4.3l2.6 3"/>',
+  serie: '<rect x="2.5" y="7" width="19" height="13" rx="2"/><path d="m7.5 2.5 4.5 4.5 4.5-4.5"/><path d="M17.5 11v0M17.5 15v0"/>',
+  spiel: '<path d="M7 6.5h10a5 5 0 0 1 4.9 4.1l.9 5a2.7 2.7 0 0 1-4.7 2.2L15.8 15H8.2l-2.3 2.8a2.7 2.7 0 0 1-4.7-2.2l.9-5A5 5 0 0 1 7 6.5z"/><path d="M8 9v4M6 11h4M15 12v0M17.5 10v0"/>',
+  buch: '<path d="M12 6.5C10 4.8 6.8 4 2.5 4v14.5c4.3 0 7.5.8 9.5 2.5 2-1.7 5.2-2.5 9.5-2.5V4C17.2 4 14 4.8 12 6.5z"/><path d="M12 6.5V21"/>',
 };
 const PLAETZE = 10;
 const $ = id => document.getElementById(id);
@@ -169,6 +175,7 @@ function zeichnen() {
     b.setAttribute('aria-pressed', art === a);
     if (zuletzt && zahl.textContent !== String(mengen[i])) bewegen(zahl, { transform: 'scale(1.35)' }, { transform: 'none' }, 420, { easing: FEDER });
     zahl.textContent = mengen[i];
+    zahl.classList.toggle('lang', mengen[i] > 99);
     if (!zuletzt) bewegen(b, { transform: 'translateY(100%)' }, { transform: 'none' }, 520, { delay: i * 60 });
   });
   for (const v of ['liste', 'rang', 'daten']) $('ansicht-' + v).hidden = v !== ansicht;
@@ -490,7 +497,7 @@ $('ladeMischen').onclick = () => {
 
 /* ---------- Bedienung ---------- */
 
-$('podest').innerHTML = Object.entries(ARTEN).map(([k, a]) => `<button class="${k}" data-art="${k}"><b></b><span>${a.viele}</span></button>`).join('');
+$('podest').innerHTML = Object.entries(ARTEN).map(([k, a]) => `<button class="${k}" data-art="${k}"><b></b><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg><span>${a.viele}</span></button>`).join('');
 $('podest').onclick = e => { const a = e.target.closest('button')?.dataset.art; if (a) { art = art === a ? 'alle' : a; zeichnen(); } };
 $('alle').onclick = () => { art = 'alle'; zeichnen(); };
 const zuJahr = j => { jahr = j; zeichnen(); };
