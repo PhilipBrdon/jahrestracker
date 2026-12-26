@@ -271,36 +271,89 @@ $('loeschen').onclick = () => {
 
 /* ---------- Viele auf einmal ---------- */
 
+// Jede Kategorie hat ihre eigene Tabelle, gespeichert werden alle zusammen.
+// Der Entwurf wird gemerkt, weil iOS Web-Apps im Hintergrund gern beendet.
+const ENTWURF = SCHLUESSEL + '-entwurf';
+const MIN_ZEILEN = 5;
 let sammelArt = 'film';
-const zerlegen = text => text.split('\n').map(z => z.trim()).filter(Boolean).map(z => {
-  const m = z.match(/^(.*\S)\s*[;|\t]\s*(10|[1-9])$/);
-  return m ? { titel: m[1], note: +m[2] } : { titel: z.replace(/\s*[;|]\s*$/, ''), note: null };
-}).filter(z => z.titel);
+const entwurf = { film: [], spiel: [], buch: [] };
+try {
+  const alt = JSON.parse(localStorage.getItem(ENTWURF)) || {};
+  for (const a in entwurf) if (Array.isArray(alt[a])) entwurf[a] = alt[a].map(z => ({ titel: String(z?.titel ?? ''), note: Number.isInteger(z?.note) && z.note >= 1 && z.note <= 10 ? z.note : null }));
+} catch {}
 
-function sammelZeichnen() {
-  const z = zerlegen($('sammeltext').value), mit = z.filter(x => x.note).length;
+const gefuellt = a => entwurf[a].filter(z => z.titel.trim());
+function entwurfMerken() {
+  const voll = Object.values(entwurf).flat().some(z => z.titel.trim() || z.note);
+  try { voll ? localStorage.setItem(ENTWURF, JSON.stringify(entwurf)) : localStorage.removeItem(ENTWURF); } catch {}
+}
+
+const zeileHtml = (z, i) => `<div class="tabellenzeile"><input data-feld="titel" value="${esc(z.titel)}" aria-label="Titel ${i + 1}" autocomplete="off" autocapitalize="sentences" maxlength="200" enterkeyhint="next"><select data-feld="note" aria-label="Bewertung ${i + 1}"><option value="">–</option>${Array.from({ length: 10 }, (_, n) => `<option${z.note === n + 1 ? ' selected' : ''}>${n + 1}</option>`).join('')}</select></div>`;
+
+// Unten bleibt immer eine leere Zeile frei. Vorhandene Felder werden dabei nicht neu gebaut.
+function zeilenAuffuellen() {
+  const t = entwurf[sammelArt];
+  while (t.length < MIN_ZEILEN || t.at(-1).titel.trim() || t.at(-1).note) t.push({ titel: '', note: null });
+  for (let i = $('zeilen').children.length; i < t.length; i++) $('zeilen').insertAdjacentHTML('beforeend', zeileHtml(t[i], i));
+}
+function tabelleZeichnen() { $('zeilen').innerHTML = ''; zeilenAuffuellen(); sammelStand(); }
+function sammelStand() {
   $('sammelArten').innerHTML = artKnoepfe(sammelArt);
-  $('sammelStand').textContent = z.length ? `${anzahl(z.length, 'Titel', 'Titel')} erkannt, ${mit} mit Bewertung.` : '';
-  $('sammelSpeichern').textContent = z.length ? `${z.length} speichern` : 'Speichern';
-  $('sammelSpeichern').disabled = !z.length;
+  for (const b of $('sammelArten').children) { const n = gefuellt(b.dataset.art).length; if (n) b.textContent += ` (${n})`; }
+  const n = Object.keys(ARTEN).reduce((s, a) => s + gefuellt(a).length, 0);
+  $('sammelStand').textContent = ''; $('sammelStand').classList.remove('fehler');
+  $('sammelSpeichern').textContent = n ? `${n} speichern` : 'Speichern';
+  $('sammelSpeichern').disabled = !n;
 }
 function sammelOeffnen() {
   if (art !== 'alle') sammelArt = art;
   $('sammelTitel').textContent = `Nachtragen für ${jahr}`;
-  sammelZeichnen();
+  tabelleZeichnen();
   $('sammelbogen').showModal();
 }
-$('sammelArten').onclick = e => { const a = e.target.dataset.art; if (a) { sammelArt = a; sammelZeichnen(); } };
-$('sammeltext').oninput = sammelZeichnen;
+const zeilenNr = el => [...$('zeilen').children].indexOf(el.closest('.tabellenzeile'));
+$('sammelArten').onclick = e => { const a = e.target.dataset.art; if (a) { sammelArt = a; tabelleZeichnen(); } };
+$('zeilen').oninput = e => {
+  const z = entwurf[sammelArt][zeilenNr(e.target)];
+  if (e.target.dataset.feld === 'note') z.note = +e.target.value || null; else z.titel = e.target.value;
+  zeilenAuffuellen(); sammelStand(); entwurfMerken();
+};
+// Enter springt in die nächste Zeile, statt das Formular abzuschicken.
+$('zeilen').onkeydown = e => {
+  if (e.key !== 'Enter' || e.isComposing || e.target.dataset.feld !== 'titel') return;
+  e.preventDefault();
+  $('zeilen').children[zeilenNr(e.target) + 1]?.querySelector('input').focus();
+};
+// Eine eingefügte mehrzeilige Liste verteilt sich auf die Zeilen.
+$('zeilen').onpaste = e => {
+  const zeilen = (e.clipboardData?.getData('text') || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  if (e.target.dataset.feld !== 'titel' || zeilen.length < 2) return;
+  e.preventDefault();
+  const t = entwurf[sammelArt], i = zeilenNr(e.target);
+  const neu = zeilen.map(s => { const m = s.match(/^(.*\S)\s*[;|\t]\s*(10|[1-9])$/); return { titel: (m ? m[1] : s).slice(0, 200), note: m ? +m[2] : null }; });
+  const leerAb = t[i].titel.trim() ? i + 1 : i;
+  t.splice(leerAb, leerAb === i ? 1 : 0, ...neu);
+  tabelleZeichnen(); entwurfMerken();
+};
 $('sammelnOeffnen').onclick = sammelOeffnen;
 $('sammelformular').onsubmit = e => {
   e.preventDefault();
-  const z = zerlegen($('sammeltext').value), t = Date.now();
-  if (!z.length) return;
-  const neu = z.map((x, i) => ({ id: neueId(), art: sammelArt, titel: x.titel.slice(0, 200), note: x.note, datum: null, jahr, notiz: '', erstellt: t + i, geaendert: t }));
-  if (!aendern(() => { daten.eintraege.push(...neu); ansicht = 'liste'; }, neu.length)) return;
-  zeichnen();
-  $('sammeltext').value = ''; $('sammelbogen').close();
+  for (const a in entwurf) {
+    const i = entwurf[a].findIndex(z => z.note && !z.titel.trim());
+    if (i < 0) continue;
+    sammelArt = a; tabelleZeichnen();
+    $('sammelStand').textContent = `In Zeile ${i + 1} fehlt der Titel.`; $('sammelStand').classList.add('fehler');
+    $('zeilen').children[i].querySelector('input').focus();
+    return;
+  }
+  const t = Date.now();
+  const neu = Object.keys(ARTEN).flatMap(a => gefuellt(a).map(z => ({ id: neueId(), art: a, titel: z.titel.trim(), note: z.note, datum: null, jahr, notiz: '', geaendert: t })))
+    .map((x, i) => ({ ...x, erstellt: t + i }));
+  if (!neu.length) return;
+  if (!aendern(() => { daten.eintraege.push(...neu); ansicht = 'liste'; if (art !== 'alle' && neu.some(x => x.art !== art)) art = 'alle'; }, neu.length)) return;
+  for (const a in entwurf) entwurf[a] = [];
+  entwurfMerken();
+  $('sammelbogen').close();
   const ids = new Set(neu.map(x => x.id));
   melden(`${anzahl(neu.length, 'Eintrag', 'Einträge')} gespeichert.`, () => aendern(() => { daten.eintraege = daten.eintraege.filter(x => !ids.has(x.id)); }));
 };
@@ -428,5 +481,10 @@ addEventListener('storage', e => { if (e.key === SCHLUESSEL) { daten = lesen(); 
 
 zeichnen();
 navigator.storage?.persist?.().catch(() => {});
-if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  // Neue Fassung sofort zeigen, aber nie mitten in einer Eingabe neu laden.
+  const vorher = navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (vorher && !document.querySelector('dialog[open]')) location.reload(); });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 }

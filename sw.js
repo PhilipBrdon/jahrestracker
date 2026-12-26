@@ -1,10 +1,10 @@
 // Hält die App offline verfügbar. Einträge liegen nicht hier, sondern im localStorage.
 const PREFIX = 'jahrestracker-';
-const CACHE = PREFIX + 'v1';
-const FILES = ['./', 'index.html', 'app.js', 'style.css', 'schrift.woff2', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = PREFIX + 'v2';
+const FILES = ['./', 'index.html', 'js/app.js', 'css/style.css', 'schrift.woff2', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -14,18 +14,11 @@ self.addEventListener('activate', e => {
     .then(() => self.clients.claim()));
 });
 
-// Sofort aus dem Cache antworten und im Hintergrund auffrischen.
+// Nur aus dem Cache antworten, damit nie Dateien zweier Fassungen gemischt werden.
+// Eine neue Fassung kommt als Ganzes, sobald sich die Nummer in CACHE ändert.
 self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || !url.href.startsWith(self.registration.scope)) return;
-  e.respondWith(caches.open(CACHE).then(async cache => {
-    const hit = await cache.match(e.request, { ignoreSearch: true });
-    const fresh = fetch(e.request).then(res => {
-      if (res.ok) cache.put(e.request, res.clone());
-      return res;
-    });
-    if (!hit) return fresh;
-    e.waitUntil(fresh.catch(() => {}));
-    return hit;
-  }));
+  if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
+  e.respondWith(caches.open(CACHE)
+    .then(cache => cache.match(e.request, { ignoreSearch: true }))
+    .then(hit => hit || fetch(e.request)));
 });

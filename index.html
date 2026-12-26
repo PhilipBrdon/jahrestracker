@@ -14,7 +14,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="schrift.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <header id="kopf">
@@ -71,8 +71,8 @@
       <input id="datei" type="file" accept=".json,.txt,application/json,text/plain" hidden>
     </div>
     <h2>Viele auf einmal nachtragen</h2>
-    <p>Füge eine Liste ein, ein Titel pro Zeile.</p>
-    <div class="knoepfe"><button id="sammelnOeffnen">Liste einfügen</button></div>
+    <p>Fülle eine Tabelle mit Titel und Bewertung aus und speichere alles zusammen.</p>
+    <div class="knoepfe"><button id="sammelnOeffnen">Tabelle öffnen</button></div>
     <div id="installHinweis">
       <h2>Auf den Home-Bildschirm</h2>
       <p>Tippe in Safari auf Teilen und dann auf „Zum Home-Bildschirm“. Öffne die App danach nur noch über das Symbol: Safari und das Symbol speichern getrennt.</p>
@@ -118,8 +118,8 @@
   <form id="sammelformular" novalidate>
     <div class="bogenkopf"><h2 id="sammelTitel"></h2><button type="button" class="zu" data-zu>Abbrechen</button></div>
     <div class="arten" id="sammelArten" role="radiogroup" aria-label="Kategorie"></div>
-    <label for="sammeltext">Ein Titel pro Zeile, Bewertung nach einem Semikolon</label>
-    <textarea id="sammeltext" rows="8" placeholder="Erster Titel; 8&#10;Zweiter Titel; 3&#10;Dritter Titel"></textarea>
+    <div class="tabellenkopf" aria-hidden="true"><span>Titel</span><span>Bewertung</span></div>
+    <div id="zeilen" class="zeilen"></div>
     <p id="sammelStand" class="hinweis" role="status"></p>
     <div class="knoepfe"><button type="submit" class="voll" id="sammelSpeichern"></button></div>
   </form>
@@ -135,6 +135,6 @@
 </dialog>
 
 <div id="meldung" role="status" hidden><span></span><button hidden>Rückgängig</button></div>
-<script src="app.js"></script>
+<script src="js/app.js"></script>
 </body>
 </html>
