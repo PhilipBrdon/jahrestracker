@@ -1,6 +1,6 @@
 'use strict';
 {
-const VERSION = 9; // immer zusammen mit CACHE in sw.js erhöhen
+const VERSION = 10; // immer zusammen mit CACHE in sw.js erhöhen
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
@@ -15,6 +15,10 @@ const ICONS = {
   buch: '<path d="M12 6.5C10 4.8 6.8 4 2.5 4v14.5c4.3 0 7.5.8 9.5 2.5 2-1.7 5.2-2.5 9.5-2.5V4C17.2 4 14 4.8 12 6.5z"/><path d="M12 6.5V21"/>',
 };
 const PLAETZE = 10;
+const SKALA = 5;
+// Bis Version 9 ging die Skala bis 10. Solche Daten haben kein Feld "skala".
+const gueltig = (n, max) => Number.isInteger(n) && n >= 1 && n <= max ? n : null;
+const umrechnen = n => gueltig(n, 10) && Math.ceil(n / 2);
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const heute = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
@@ -64,11 +68,12 @@ function zu(d) {
 
 /* ---------- Daten ---------- */
 
-const leer = () => ({ eintraege: [], raenge: {}, backupAm: null, seitBackup: 0 });
+const leer = () => ({ skala: SKALA, eintraege: [], raenge: {}, backupAm: null, seitBackup: 0 });
 
 // Prüft Daten aus Speicher oder Backup und übernimmt nur gültige Felder.
 function pruefen(roh) {
   if (!roh || !Array.isArray(roh.eintraege)) return null;
+  const alteSkala = roh.skala !== SKALA;
   const gesehen = new Set();
   const eintraege = roh.eintraege.flatMap(e => {
     if (!e || !Object.hasOwn(ARTEN, e.art) || typeof e.titel !== 'string' || !e.titel.trim() || !Number.isInteger(e.jahr)) return [];
@@ -77,7 +82,8 @@ function pruefen(roh) {
     return [{
       id, art: e.art, titel: e.titel.trim(), jahr: e.jahr,
       datum: /^\d{4}-\d\d-\d\d$/.test(e.datum) ? e.datum : null,
-      note: Number.isInteger(e.note) && e.note >= 1 && e.note <= 10 ? e.note : null,
+      note: alteSkala ? umrechnen(e.note) : gueltig(e.note, SKALA),
+      note10: gueltig(alteSkala ? e.note : e.note10, 10), // ursprüngliche Bewertung vor der Umrechnung
       notiz: typeof e.notiz === 'string' ? e.notiz : '',
       erstellt: Number(e.erstellt) || 0, geaendert: Number(e.geaendert) || 0,
     }];
@@ -87,7 +93,7 @@ function pruefen(roh) {
     if (/^\d+\|(alle|film|serie|spiel|buch)\|(top|flop)$/.test(k) && Array.isArray(r?.ids))
       raenge[k] = { ids: r.ids.filter(i => typeof i === 'string').slice(0, PLAETZE), stand: Number(r.stand) || 0 };
   }
-  return { eintraege, raenge, backupAm: Number(roh.backupAm) || null, seitBackup: Number(roh.seitBackup) || 0 };
+  return { skala: SKALA, eintraege, raenge, backupAm: Number(roh.backupAm) || null, seitBackup: Number(roh.seitBackup) || 0 };
 }
 
 function lesen() {
@@ -294,7 +300,7 @@ function bogenOeffnen(e) {
   $('nurJahr').value = e?.jahr || jahr;
   $('bogenTitel').textContent = e ? 'Eintrag ändern' : 'Neuer Eintrag';
   $('naechster').hidden = !!e; $('loeschen').hidden = !e;
-  $('noten').innerHTML = Array.from({ length: 10 }, (_, i) => `<button type="button" data-note="${i + 1}">${i + 1}</button>`).join('');
+  $('noten').innerHTML = Array.from({ length: SKALA }, (_, i) => `<button type="button" data-note="${i + 1}">${i + 1}</button>`).join('');
   bogenZeichnen();
   auf($('bogen'));
   if (!e) $('titel').focus();
@@ -332,7 +338,7 @@ function bogenSpeichern(weiter) {
   const werte = { art: form.art, titel, note: form.note, datum, jahr: j, notiz: $('notiz').value.trim(), geaendert: Date.now() };
   const ok = aendern(() => {
     const alt = daten.eintraege.find(e => e.id === form.id);
-    if (alt) Object.assign(alt, werte); else daten.eintraege.push({ id: neueId(), ...werte, erstellt: Date.now() });
+    if (alt) Object.assign(alt, werte, alt.note === werte.note ? {} : { note10: null }); else daten.eintraege.push({ id: neueId(), ...werte, note10: null, erstellt: Date.now() });
   });
   if (!ok) return;
   if (weiter) {
@@ -368,16 +374,16 @@ let sammelArt = 'film';
 const entwurf = Object.fromEntries(Object.keys(ARTEN).map(a => [a, []]));
 try {
   const alt = JSON.parse(localStorage.getItem(ENTWURF)) || {};
-  for (const a in entwurf) if (Array.isArray(alt[a])) entwurf[a] = alt[a].map(z => ({ titel: String(z?.titel ?? ''), note: Number.isInteger(z?.note) && z.note >= 1 && z.note <= 10 ? z.note : null }));
+  for (const a in entwurf) if (Array.isArray(alt[a])) entwurf[a] = alt[a].map(z => ({ titel: String(z?.titel ?? ''), note: alt.skala === SKALA ? gueltig(z?.note, SKALA) : umrechnen(z?.note) }));
 } catch {}
 
 const gefuellt = a => entwurf[a].filter(z => z.titel.trim());
 function entwurfMerken() {
   const voll = Object.values(entwurf).flat().some(z => z.titel.trim() || z.note);
-  try { voll ? localStorage.setItem(ENTWURF, JSON.stringify(entwurf)) : localStorage.removeItem(ENTWURF); } catch {}
+  try { voll ? localStorage.setItem(ENTWURF, JSON.stringify({ skala: SKALA, ...entwurf })) : localStorage.removeItem(ENTWURF); } catch {}
 }
 
-const zeileHtml = (z, i) => `<div class="tabellenzeile"><input data-feld="titel" value="${esc(z.titel)}" aria-label="Titel ${i + 1}" autocomplete="off" autocapitalize="sentences" maxlength="200" enterkeyhint="next"><select data-feld="note" aria-label="Bewertung ${i + 1}"><option value="">–</option>${Array.from({ length: 10 }, (_, n) => `<option${z.note === n + 1 ? ' selected' : ''}>${n + 1}</option>`).join('')}</select></div>`;
+const zeileHtml = (z, i) => `<div class="tabellenzeile"><input data-feld="titel" value="${esc(z.titel)}" aria-label="Titel ${i + 1}" autocomplete="off" autocapitalize="sentences" maxlength="200" enterkeyhint="next"><select data-feld="note" aria-label="Bewertung ${i + 1}"><option value="">–</option>${Array.from({ length: SKALA }, (_, n) => `<option${z.note === n + 1 ? ' selected' : ''}>${n + 1}</option>`).join('')}</select></div>`;
 
 // Unten bleibt immer eine leere Zeile frei. Vorhandene Felder werden dabei nicht neu gebaut.
 function zeilenAuffuellen() {
@@ -419,7 +425,7 @@ $('zeilen').onpaste = e => {
   if (e.target.dataset.feld !== 'titel' || zeilen.length < 2) return;
   e.preventDefault();
   const t = entwurf[sammelArt], i = zeilenNr(e.target);
-  const neu = zeilen.map(s => { const m = s.match(/^(.*\S)\s*[;|\t]\s*(10|[1-9])$/); return { titel: (m ? m[1] : s).slice(0, 200), note: m ? +m[2] : null }; });
+  const neu = zeilen.map(s => { const m = s.match(/^(.*\S)\s*[;|\t]\s*([1-5])$/); return { titel: (m ? m[1] : s).slice(0, 200), note: m ? +m[2] : null }; });
   const leerAb = t[i].titel.trim() ? i + 1 : i;
   t.splice(leerAb, leerAb === i ? 1 : 0, ...neu);
   tabelleZeichnen(); entwurfMerken();
@@ -436,7 +442,7 @@ $('sammelformular').onsubmit = e => {
     return;
   }
   const t = Date.now();
-  const neu = Object.keys(ARTEN).flatMap(a => gefuellt(a).map(z => ({ id: neueId(), art: a, titel: z.titel.trim(), note: z.note, datum: null, jahr, notiz: '', geaendert: t })))
+  const neu = Object.keys(ARTEN).flatMap(a => gefuellt(a).map(z => ({ id: neueId(), art: a, titel: z.titel.trim(), note: z.note, note10: null, datum: null, jahr, notiz: '', geaendert: t })))
     .map((x, i) => ({ ...x, erstellt: t + i }));
   if (!neu.length) return;
   if (!aendern(() => { daten.eintraege.push(...neu); ansicht = 'liste'; if (art !== 'alle' && neu.some(x => x.art !== art)) art = 'alle'; }, neu.length)) return;
@@ -450,7 +456,7 @@ $('sammelformular').onsubmit = e => {
 /* ---------- Backup ---------- */
 
 async function sichern() {
-  const inhalt = JSON.stringify({ app: 'jahrestracker', version: 1, eintraege: daten.eintraege, raenge: daten.raenge }, null, 1);
+  const inhalt = JSON.stringify({ app: 'jahrestracker', version: 2, skala: SKALA, eintraege: daten.eintraege, raenge: daten.raenge }, null, 1);
   const datei = new File([inhalt], `jahrestracker-${heute()}.json`, { type: 'application/json' });
   if (navigator.canShare?.({ files: [datei] })) {
     try { await navigator.share({ files: [datei] }); }
@@ -527,7 +533,7 @@ $('rangWeg').onclick = () => {
 };
 $('kandidaten').onclick = e => { const id = e.target.closest('button')?.dataset.dazu; if (id) rangSetzen([...rangliste().map(x => x.id), id]); };
 $('rangTeilen').onclick = async () => {
-  const text = [rangName(), ...rangliste().map((e, i) => `${i + 1}. ${e.titel}${e.note ? ` (${e.note}/10)` : ''}`)].join('\n');
+  const text = [rangName(), ...rangliste().map((e, i) => `${i + 1}. ${e.titel}${e.note ? ` (${e.note}/${SKALA})` : ''}`)].join('\n');
   try {
     if (navigator.share) await navigator.share({ text });
     else { await navigator.clipboard.writeText(text); melden('Liste kopiert.'); }
@@ -589,13 +595,14 @@ ol.addEventListener('keydown', e => {
 addEventListener('storage', e => { if (e.key === SCHLUESSEL) { daten = lesen(); zeichnen(); } });
 
 zeichnen();
+if (daten.eintraege.length) schreiben(); // hält eine Umrechnung sofort fest
 $('version').textContent = `Version ${VERSION}`;
 // Nach einem Update einmal Bescheid geben, beim allerersten Start nicht.
 try {
   const k = SCHLUESSEL + '-version', alt = localStorage.getItem(k);
   if (alt !== String(VERSION)) {
     localStorage.setItem(k, VERSION);
-    if (alt || daten.eintraege.length) melden(`Neue Version ${VERSION} ist da.`);
+    if (alt || daten.eintraege.length) melden(`Neue Version ${VERSION} ist da.${+alt < 10 && daten.eintraege.some(e => e.note10) ? ' Bewertungen gehen jetzt von 1 bis 5.' : ''}`);
   }
 } catch {}
 navigator.storage?.persist?.().catch(() => {});
