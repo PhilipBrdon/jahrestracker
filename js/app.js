@@ -1,6 +1,6 @@
 'use strict';
 {
-const VERSION = 15; // immer zusammen mit CACHE in sw.js erhöhen
+const VERSION = 16; // immer zusammen mit CACHE in sw.js erhöhen
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
@@ -16,6 +16,9 @@ const ICONS = {
 };
 const PLAETZE = 10;
 const SKALA = 5;
+const STUFEN = Array.from({ length: SKALA * 2 - 1 }, (_, i) => 1 + i / 2); // 1, 1,5, 2 … 5
+const notenText = n => String(n).replace('.', ',');
+const gueltigeNote = n => STUFEN.includes(n) ? n : null;
 // Bis Version 9 ging die Skala bis 10. Solche Daten haben kein Feld "skala".
 const gueltig = (n, max) => Number.isInteger(n) && n >= 1 && n <= max ? n : null;
 const umrechnen = n => gueltig(n, 10) && Math.ceil(n / 2);
@@ -363,7 +366,7 @@ function pruefen(roh) {
     return [{
       id, art: e.art, titel: e.titel.trim(), jahr: e.jahr,
       datum: /^\d{4}-\d\d-\d\d$/.test(e.datum) ? e.datum : null,
-      note: alteSkala ? umrechnen(e.note) : gueltig(e.note, SKALA),
+      note: alteSkala ? umrechnen(e.note) : gueltigeNote(e.note),
       note10: gueltig(alteSkala ? e.note : e.note10, 10), // ursprüngliche Bewertung vor der Umrechnung
       notiz: typeof e.notiz === 'string' ? e.notiz : '',
       bild: e.bild === '' || e.bild === 'eigen' || COVER_QUELLEN.test(e.bild) ? e.bild : null,
@@ -437,7 +440,7 @@ const rangZurueck = () => { const k = rangKey(), alt = daten.raenge[k]; return (
 
 const datumText = e => e.datum ? new Date(e.datum + 'T12:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'long' }) : '';
 const zusatz = e => [art === 'alle' ? ARTEN[e.art].name : '', datumText(e), e.notiz].filter(Boolean).join(' · ');
-const noteHtml = e => e.note ? `<span class="note">${e.note}</span>` : '<span class="note offen">offen</span>';
+const noteHtml = e => e.note ? `<span class="note">${notenText(e.note)}</span>` : '<span class="note offen">offen</span>';
 
 const REITER = ['liste', 'rang', 'statistik', 'daten'];
 let zuletzt = null, still = true; // still: Der ganze Bereich gleitet schon, Zeilen bewegen sich nicht extra
@@ -596,7 +599,7 @@ function zeichneStatistik() {
   const e = statistikJahr ? zaehlt.filter(x => x.jahr === statistikJahr) : zaehlt;
   const balken = (name, n, max, farbe = '', extra = '') => `<li><span>${name}</span><span class="spur"><i class="${farbe}" style="width:${n ? Math.max(2, 100 * n / max) : 0}%"></i></span><span><b>${n}</b>${extra}</span></li>`;
   const jeArt = Object.keys(ARTEN).map(a => e.filter(x => x.art === a)), maxArt = Math.max(...jeArt.map(l => l.length));
-  const jeNote = Array.from({ length: SKALA }, (_, i) => e.filter(x => x.note === SKALA - i).length), maxNote = Math.max(...jeNote);
+  const jeNote = STUFEN.map(n => e.filter(x => x.note === n).length).reverse(), maxNote = Math.max(...jeNote);
   const offen = e.filter(x => !x.note).length;
   let verlauf;
   if (statistikJahr) {
@@ -611,7 +614,7 @@ function zeichneStatistik() {
   }
   $('statistik').innerHTML = `<dl class="zahlen"><div><dt>Einträge</dt><dd>${e.length}</dd></div>${maxNote ? `<div><dt>Ø Bewertung</dt><dd>${schnitt(e)}</dd></div><div><dt>Mit ${SKALA} bewertet</dt><dd>${jeNote[0]}</dd></div>` : ''}</dl>
     <h3>Nach Kategorie</h3><ul class="balken">${Object.entries(ARTEN).map(([a, x], i) => balken(x.viele, jeArt[i].length, maxArt, a, jeArt[i].some(y => y.note) ? `<small>Ø ${schnitt(jeArt[i])}</small>` : '')).join('')}</ul>
-    ${maxNote ? `<h3>Nach Bewertung</h3><ul class="balken">${jeNote.map((n, i) => balken(`${SKALA - i} von ${SKALA}`, n, maxNote)).join('')}</ul>` : ''}${offen ? `<p class="leise">${anzahl(offen, 'Eintrag', 'Einträge')} ohne Bewertung.</p>` : ''}
+    ${maxNote ? `<h3>Nach Bewertung</h3><ul class="balken">${jeNote.map((n, i) => balken(`${notenText(SKALA - i / 2)} von ${SKALA}`, n, maxNote)).join('')}</ul>` : ''}${offen ? `<p class="leise">${anzahl(offen, 'Eintrag', 'Einträge')} ohne Bewertung.</p>` : ''}
     ${verlauf}${fuss}`;
   $('statistik').querySelectorAll('.spur i').forEach((b, i) => { b.style.transformOrigin = 'left'; bewegen(b, { transform: 'scaleX(0)' }, { transform: 'none' }, 500, { delay: i * 25 }); });
   $('statistik').querySelectorAll('.monate i').forEach((b, i) => { b.style.transformOrigin = 'bottom'; bewegen(b, { transform: 'scaleY(0)' }, { transform: 'none' }, 500, { delay: i * 25 }); });
@@ -643,7 +646,7 @@ function bogenOeffnen(e) {
   coverZuruecksetzen();
   $('bogenTitel').textContent = e ? 'Eintrag ändern' : 'Neuer Eintrag';
   $('naechster').hidden = !!e; $('loeschen').hidden = !e;
-  $('noten').innerHTML = Array.from({ length: SKALA }, (_, i) => `<button type="button" data-note="${i + 1}">${i + 1}</button>`).join('');
+  $('noten').innerHTML = [...STUFEN].sort((a, b) => a % 1 - b % 1 || a - b).map(n => `<button type="button" data-note="${n}">${notenText(n)}</button>`).join('');
   bogenZeichnen();
   auf($('bogen'));
   if (!e) $('titel').focus();
@@ -668,7 +671,7 @@ function hinweis(text, fehler) {
 const gleich = (a, b) => a.trim().toLocaleLowerCase('de') === b.trim().toLocaleLowerCase('de');
 function doppeltPruefen() {
   const d = daten.eintraege.find(e => e.id !== form.id && e.art === form.art && gleich(e.titel, $('titel').value));
-  hinweis(d ? `Schon ${d.jahr} eingetragen${d.note ? ` mit ${d.note}` : ''}.` : '');
+  hinweis(d ? `Schon ${d.jahr} eingetragen${d.note ? ` mit ${notenText(d.note)}` : ''}.` : '');
 }
 
 function formCoverZeichnen() {
@@ -766,7 +769,7 @@ let sammelArt = 'film';
 const entwurf = Object.fromEntries(Object.keys(ARTEN).map(a => [a, []]));
 try {
   const alt = JSON.parse(localStorage.getItem(ENTWURF)) || {};
-  for (const a in entwurf) if (Array.isArray(alt[a])) entwurf[a] = alt[a].map(z => ({ titel: String(z?.titel ?? ''), note: alt.skala === SKALA ? gueltig(z?.note, SKALA) : umrechnen(z?.note) }));
+  for (const a in entwurf) if (Array.isArray(alt[a])) entwurf[a] = alt[a].map(z => ({ titel: String(z?.titel ?? ''), note: alt.skala === SKALA ? gueltigeNote(z?.note) : umrechnen(z?.note) }));
 } catch {}
 
 const gefuellt = a => entwurf[a].filter(z => z.titel.trim());
@@ -775,7 +778,7 @@ function entwurfMerken() {
   try { voll ? localStorage.setItem(ENTWURF, JSON.stringify({ skala: SKALA, ...entwurf })) : localStorage.removeItem(ENTWURF); } catch {}
 }
 
-const zeileHtml = (z, i) => `<div class="tabellenzeile"><input data-feld="titel" value="${esc(z.titel)}" aria-label="Titel ${i + 1}" autocomplete="off" autocapitalize="sentences" maxlength="200" enterkeyhint="next"><select data-feld="note" aria-label="Bewertung ${i + 1}"><option value="">–</option>${Array.from({ length: SKALA }, (_, n) => `<option${z.note === n + 1 ? ' selected' : ''}>${n + 1}</option>`).join('')}</select></div>`;
+const zeileHtml = (z, i) => `<div class="tabellenzeile"><input data-feld="titel" value="${esc(z.titel)}" aria-label="Titel ${i + 1}" autocomplete="off" autocapitalize="sentences" maxlength="200" enterkeyhint="next"><select data-feld="note" aria-label="Bewertung ${i + 1}"><option value="">–</option>${STUFEN.map(n => `<option value="${n}"${z.note === n ? ' selected' : ''}>${notenText(n)}</option>`).join('')}</select></div>`;
 
 // Unten bleibt immer eine leere Zeile frei. Vorhandene Felder werden dabei nicht neu gebaut.
 function zeilenAuffuellen() {
@@ -817,7 +820,7 @@ $('zeilen').onpaste = e => {
   if (e.target.dataset.feld !== 'titel' || zeilen.length < 2) return;
   e.preventDefault();
   const t = entwurf[sammelArt], i = zeilenNr(e.target);
-  const neu = zeilen.map(s => { const m = s.match(/^(.*\S)\s*[;|\t]\s*([1-5])$/); return { titel: (m ? m[1] : s).slice(0, 200), note: m ? +m[2] : null }; });
+  const neu = zeilen.map(s => { const m = s.match(/^(.*\S)\s*[;|\t]\s*([1-4][.,]5|[1-5])$/); return { titel: (m ? m[1] : s).slice(0, 200), note: m ? +m[2].replace(',', '.') : null }; });
   const leerAb = t[i].titel.trim() ? i + 1 : i;
   t.splice(leerAb, leerAb === i ? 1 : 0, ...neu);
   tabelleZeichnen(); entwurfMerken();
@@ -962,7 +965,7 @@ $('rangWeg').onclick = () => {
 };
 $('kandidaten').onclick = e => { const id = e.target.closest('button')?.dataset.dazu; if (id) rangSetzen([...rangliste().map(x => x.id), id]); };
 $('rangTeilen').onclick = async () => {
-  const text = [rangName(), ...rangliste().map((e, i) => `${i + 1}. ${e.titel}${e.note ? ` (${e.note}/${SKALA})` : ''}`)].join('\n');
+  const text = [rangName(), ...rangliste().map((e, i) => `${i + 1}. ${e.titel}${e.note ? ` (${notenText(e.note)}/${SKALA})` : ''}`)].join('\n');
   try {
     if (navigator.share) await navigator.share({ text });
     else { await navigator.clipboard.writeText(text); melden('Liste kopiert.'); }
