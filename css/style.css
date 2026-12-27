@@ -116,11 +116,10 @@ label,.label{display:block;font-weight:600;margin:16px 0 6px}
 .arten{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .arten button{padding:0 2px;font-size:15px;white-space:nowrap;min-height:48px;border:0;border-radius:8px;font-weight:600}
 .arten button[aria-checked=false]{background:var(--feld);color:var(--ink)}
-/* Ganze Stufen oben, die halben darunter jeweils in der Lücke dazwischen */
-.noten{display:grid;grid-template-columns:repeat(10,1fr);gap:6px}
-.noten button{min-height:46px;border:0;border-radius:8px;background:var(--feld);font:700 26px/1 var(--schmal)}
-.noten button{grid-column:span 2}
-.noten button:nth-child(6){grid-column:2/span 2}
+/* Eine durchgehende Leiste, die halben Stufen kleiner zwischen den ganzen */
+.noten{display:grid;grid-template-columns:repeat(9,1fr);padding:4px;border-radius:8px;background:var(--feld)}
+.noten button{min-height:48px;padding:0;border:0;border-radius:6px;background:none;font:700 26px/1 var(--schmal)}
+.noten .halb{font-size:18px;color:var(--leise)}
 .noten [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #datum,#nurJahr{margin-top:8px}
 .tabellenkopf,.tabellenzeile{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:6px}

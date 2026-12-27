@@ -1,6 +1,6 @@
 // Hält die App offline verfügbar. Einträge liegen nicht hier, sondern im localStorage.
 const PREFIX = 'jahrestracker-';
-const CACHE = PREFIX + 'v16';
+const CACHE = PREFIX + 'v17';
 const COVER = 'jt-cover'; // bleibt über Fassungen hinweg erhalten
 const COVER_QUELLEN = /^https:\/\/((upload|thumb)\.wikimedia\.org|static\.tvmaze\.com|covers\.openlibrary\.org)\//;
 const FILES = ['./', 'index.html', 'js/app.js', 'css/style.css', 'schrift.woff2', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];

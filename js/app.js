@@ -1,6 +1,6 @@
 'use strict';
 {
-const VERSION = 16; // immer zusammen mit CACHE in sw.js erhöhen
+const VERSION = 17; // immer zusammen mit CACHE in sw.js erhöhen
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
@@ -646,7 +646,7 @@ function bogenOeffnen(e) {
   coverZuruecksetzen();
   $('bogenTitel').textContent = e ? 'Eintrag ändern' : 'Neuer Eintrag';
   $('naechster').hidden = !!e; $('loeschen').hidden = !e;
-  $('noten').innerHTML = [...STUFEN].sort((a, b) => a % 1 - b % 1 || a - b).map(n => `<button type="button" data-note="${n}">${notenText(n)}</button>`).join('');
+  $('noten').innerHTML = STUFEN.map(n => `<button type="button"${n % 1 ? ' class="halb"' : ''} data-note="${n}">${notenText(n)}</button>`).join('');
   bogenZeichnen();
   auf($('bogen'));
   if (!e) $('titel').focus();
