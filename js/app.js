@@ -1,6 +1,6 @@
 'use strict';
 {
-const VERSION = 12; // immer zusammen mit CACHE in sw.js erhöhen
+const VERSION = 13; // immer zusammen mit CACHE in sw.js erhöhen
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
@@ -459,8 +459,8 @@ function zeichneDaten() {
 
 /* ---------- Statistik ---------- */
 
-// 2026 wurde erst zum Jahresende begonnen und ist unvollständig. Es zählt nirgends mit.
-const OHNE_STATISTIK = [2026];
+// Für diese Jahre sind die Listen unvollständig, deshalb zählen sie nirgends mit.
+const OHNE_STATISTIK = [2025, 2026];
 let statistikJahr = null; // null: alle Jahre
 
 const schnitt = liste => {
@@ -475,7 +475,7 @@ function zeichneStatistik() {
   if (!jahre.includes(statistikJahr)) statistikJahr = null;
   $('statistikJahr').hidden = !jahre.length;
   $('statistikJahr').innerHTML = '<option value="">Alle Jahre</option>' + jahre.map(j => `<option${j === statistikJahr ? ' selected' : ''}>${j}</option>`).join('');
-  const fuss = ausgelassen ? `<p class="leise">${anzahl(ausgelassen, 'Eintrag', 'Einträge')} aus 2026 ${ausgelassen === 1 ? 'zählt' : 'zählen'} hier nicht mit, weil das Jahr unvollständig ist.</p>` : '';
+  const fuss = ausgelassen ? `<p class="leise">${anzahl(ausgelassen, 'Eintrag', 'Einträge')} aus ${OHNE_STATISTIK.join(' und ')} ${ausgelassen === 1 ? 'zählt' : 'zählen'} hier nicht mit, weil diese Jahre unvollständig sind.</p>` : '';
   if (!zaehlt.length) {
     $('statistik').innerHTML = `<p>Hier erscheint deine Auswertung, sobald du etwas für ${Math.max(2027, jetztJahr())} einträgst.</p><p>Auch frühere Jahre zählen mit, wenn du sie nachträgst.</p>${fuss}`;
     return;
@@ -494,11 +494,11 @@ function zeichneStatistik() {
     verlauf = max ? `<h3>Nach Monat</h3><ol class="monate">${monate.map((n, i) => `<li aria-label="${lang(i)}: ${n}"><b aria-hidden="true">${n || ''}</b><div><i style="height:${100 * n / max}%"></i></div><span aria-hidden="true">${lang(i)[0]}</span></li>`).join('')}</ol>${ohne ? `<p class="leise">${ohne} ohne Datum, deshalb hier nicht dabei.</p>` : ''}` : '';
   } else {
     const max = Math.max(...jahre.map(j => zaehlt.filter(x => x.jahr === j).length));
-    verlauf = jahre.length < 2 ? '' : `<h3>Nach Jahr</h3><ul class="balken">${jahre.map(j => { const l = zaehlt.filter(x => x.jahr === j); return balken(j, l.length, max, '', `<small>Ø ${schnitt(l)}</small>`); }).join('')}</ul>`;
+    verlauf = jahre.length < 2 ? '' : `<h3>Nach Jahr</h3><ul class="balken">${jahre.map(j => { const l = zaehlt.filter(x => x.jahr === j); return balken(j, l.length, max, '', l.some(x => x.note) ? `<small>Ø ${schnitt(l)}</small>` : ''); }).join('')}</ul>`;
   }
-  $('statistik').innerHTML = `<dl class="zahlen"><div><dt>Einträge</dt><dd>${e.length}</dd></div><div><dt>Ø Bewertung</dt><dd>${schnitt(e)}</dd></div><div><dt>Mit ${SKALA} bewertet</dt><dd>${jeNote[0]}</dd></div></dl>
+  $('statistik').innerHTML = `<dl class="zahlen"><div><dt>Einträge</dt><dd>${e.length}</dd></div>${maxNote ? `<div><dt>Ø Bewertung</dt><dd>${schnitt(e)}</dd></div><div><dt>Mit ${SKALA} bewertet</dt><dd>${jeNote[0]}</dd></div>` : ''}</dl>
     <h3>Nach Kategorie</h3><ul class="balken">${Object.entries(ARTEN).map(([a, x], i) => balken(x.viele, jeArt[i].length, maxArt, a, jeArt[i].some(y => y.note) ? `<small>Ø ${schnitt(jeArt[i])}</small>` : '')).join('')}</ul>
-    <h3>Nach Bewertung</h3>${maxNote ? `<ul class="balken">${jeNote.map((n, i) => balken(`${SKALA - i} von ${SKALA}`, n, maxNote)).join('')}</ul>` : ''}${offen ? `<p class="leise">${anzahl(offen, 'Eintrag', 'Einträge')} ohne Bewertung.</p>` : ''}
+    ${maxNote ? `<h3>Nach Bewertung</h3><ul class="balken">${jeNote.map((n, i) => balken(`${SKALA - i} von ${SKALA}`, n, maxNote)).join('')}</ul>` : ''}${offen ? `<p class="leise">${anzahl(offen, 'Eintrag', 'Einträge')} ohne Bewertung.</p>` : ''}
     ${verlauf}${fuss}`;
   $('statistik').querySelectorAll('.spur i').forEach((b, i) => { b.style.transformOrigin = 'left'; bewegen(b, { transform: 'scaleX(0)' }, { transform: 'none' }, 500, { delay: i * 25 }); });
   $('statistik').querySelectorAll('.monate i').forEach((b, i) => { b.style.transformOrigin = 'bottom'; bewegen(b, { transform: 'scaleY(0)' }, { transform: 'none' }, 500, { delay: i * 25 }); });
@@ -753,19 +753,42 @@ function herunterladen(datei) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
-let geladen = null, geladeneBilder = {};
+let geladen = null, geladeneBilder = {}, nurErgaenzen = false;
 $('sichern').onclick = sichern;
 $('laden').onclick = () => $('datei').click();
 $('datei').onchange = async e => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
-  try { const roh = JSON.parse(await f.text()); geladen = pruefen(roh); geladeneBilder = roh?.bilder || {}; } catch { geladen = null; }
+  try { const roh = JSON.parse(await f.text()); geladen = pruefen(roh); geladeneBilder = roh?.bilder || {}; nurErgaenzen = roh?.nurErgaenzen === true; } catch { geladen = null; }
   if (!geladen) { melden('Diese Datei ist kein Backup dieser App.'); return; }
   const n = daten.eintraege.length;
-  $('ladeText').textContent = `Das Backup enthält ${anzahl(geladen.eintraege.length, 'Eintrag', 'Einträge')}, auf diesem Gerät ${n === 1 ? 'ist' : 'sind'} ${n}. Zusammenführen behält beides, bei Unterschieden gilt die neuere Fassung.`;
-  $('ladeErsetzen').hidden = !n;
+  $('ladeTitel').textContent = nurErgaenzen ? 'Listen hinzufügen' : 'Backup laden';
+  $('ladeMischen').textContent = nurErgaenzen ? 'Hinzufügen' : 'Zusammenführen';
+  if (nurErgaenzen) {
+    const neu = ergaenzen().eintraege.length - n, doppelt = geladen.eintraege.length - neu;
+    $('ladeText').textContent = `Die Datei bringt ${anzahl(neu, 'neuen Eintrag', 'neue Einträge')} mit. Deine ${n} vorhandenen bleiben unverändert.${doppelt ? ` ${doppelt} aus der Datei hast du schon.` : ''}`;
+    $('ladeMischen').disabled = !neu;
+  } else {
+    $('ladeMischen').disabled = false;
+    $('ladeText').textContent = `Das Backup enthält ${anzahl(geladen.eintraege.length, 'Eintrag', 'Einträge')}, auf diesem Gerät ${n === 1 ? 'ist' : 'sind'} ${n}. Zusammenführen behält beides, bei Unterschieden gilt die neuere Fassung.`;
+  }
+  $('ladeErsetzen').hidden = !n || nurErgaenzen;
   auf($('ladebogen'));
 };
+// Fügt nur hinzu: Was es im selben Jahr schon gibt, bleibt, ebenso vorhandene eigene Listen.
+function ergaenzen() {
+  const marke = e => `${e.jahr}|${e.art}|${vereinfacht(e.titel)}`;
+  const da = new Map(daten.eintraege.map(e => [marke(e), e.id])), ids = new Set(daten.eintraege.map(e => e.id));
+  const neu = [], zuId = new Map();
+  for (const e of geladen.eintraege) {
+    const id = ids.has(e.id) ? e.id : da.get(marke(e));
+    zuId.set(e.id, id || e.id);
+    if (!id) neu.push(e);
+  }
+  const raenge = { ...daten.raenge };
+  for (const [k, r] of Object.entries(geladen.raenge)) if (!raenge[k]) raenge[k] = { ...r, ids: r.ids.map(i => zuId.get(i) || i) };
+  return { ...daten, eintraege: [...daten.eintraege, ...neu], raenge, seitBackup: daten.seitBackup + neu.length };
+}
 async function uebernehmen(neu) {
   const alt = daten, alteBilder = new Map(eigeneBilder);
   for (const e of neu.eintraege) {
@@ -777,13 +800,14 @@ async function uebernehmen(neu) {
   if (!schreiben()) { daten = alt; zeichnen(); return; }
   zeichnen();
   coverNachholen();
-  melden('Backup geladen.', async () => {
+  melden(nurErgaenzen ? 'Listen hinzugefügt.' : 'Backup geladen.', async () => {
     for (const [id, bild] of alteBilder) if (eigeneBilder.get(id) !== bild) await bildMerken(id, bild).catch(() => {});
     daten = alt; schreiben(); zeichnen();
   });
 }
 $('ladeErsetzen').onclick = () => uebernehmen({ ...geladen, backupAm: Date.now(), seitBackup: 0 });
 $('ladeMischen').onclick = () => {
+  if (nurErgaenzen) { uebernehmen(ergaenzen()); return; }
   const m = new Map(daten.eintraege.map(e => [e.id, e]));
   for (const e of geladen.eintraege) if (!m.has(e.id) || m.get(e.id).geaendert < e.geaendert) m.set(e.id, e);
   const raenge = { ...daten.raenge };
