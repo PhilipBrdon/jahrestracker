@@ -1,6 +1,6 @@
 'use strict';
 {
-const VERSION = 13; // immer zusammen mit CACHE in sw.js erhöhen
+const VERSION = 14; // immer zusammen mit CACHE in sw.js erhöhen
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
@@ -368,6 +368,7 @@ function zeichnen() {
   $('kopf').hidden = ansicht === 'daten' || ansicht === 'statistik';
   document.querySelectorAll('[data-ansicht]').forEach(b => b.dataset.ansicht === ansicht ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   strichSetzen();
+  if (ansicht === 'daten') backupGesehen();
   $('punkt').hidden = !backupFaellig();
   ({ liste: zeichneListe, rang: zeichneRang, statistik: zeichneStatistik, daten: zeichneDaten })[ansicht]();
   if (richtung) bewegen($('ansicht-' + ansicht), { opacity: 0, transform: `translateX(${richtung * 32}px)` }, { opacity: 1, transform: 'none' }, 300);
@@ -444,7 +445,17 @@ function zeichneRang() {
 }
 
 const rangName = () => `${rang === 'top' ? 'Top' : 'Flop'} 10 ${art === 'alle' ? 'gesamt' : ARTEN[art].viele} ${jahr}`;
-const backupFaellig = () => daten.seitBackup >= 10 || (daten.seitBackup > 0 && daten.backupAm && Date.now() - daten.backupAm > 30 * 864e5);
+// Der Punkt verschwindet, sobald Backup offen war, und kommt erst nach 10 weiteren Änderungen oder 30 Tagen wieder.
+let gesehen = { stand: 0, am: 0 };
+try { gesehen = { ...gesehen, ...JSON.parse(localStorage.getItem('jahrestracker-gesehen')) }; } catch {}
+function backupGesehen() {
+  gesehen = { stand: daten.seitBackup, am: Date.now() };
+  try { localStorage.setItem('jahrestracker-gesehen', JSON.stringify(gesehen)); } catch {}
+}
+function backupFaellig() {
+  const zuletzt = Math.max(daten.backupAm || 0, gesehen.am);
+  return daten.seitBackup - Math.min(gesehen.stand, daten.seitBackup) >= 10 || (daten.seitBackup > 0 && !!daten.backupAm && Date.now() - zuletzt > 30 * 864e5);
+}
 
 function zeichneDaten() {
   const n = daten.eintraege.length;
