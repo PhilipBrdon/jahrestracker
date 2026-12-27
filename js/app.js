@@ -1,6 +1,6 @@
 'use strict';
 {
-const VERSION = 14; // immer zusammen mit CACHE in sw.js erhöhen
+const VERSION = 15; // immer zusammen mit CACHE in sw.js erhöhen
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
@@ -108,7 +108,14 @@ async function holen(url) {
   antworten.set(url, daten);
   return structuredClone(daten);
 }
-const wiki = (sprache, p) => holen(`https://${sprache}.wikipedia.org/w/api.php?` + new URLSearchParams({ action: 'query', format: 'json', formatversion: 2, origin: '*', ...p }));
+let wikiPause = 0; // Bis dahin will Wikipedia nichts von uns hören.
+async function wiki(sprache, p) {
+  const rest = wikiPause - Date.now();
+  if (rest > 0) throw Object.assign(spaeter('Pause', Math.ceil(rest / 1000)), { pause: true });
+  try { return await wikiHolen(sprache, p); }
+  catch (f) { if (f.warten) wikiPause = Date.now() + f.warten * 1000; throw f; }
+}
+const wikiHolen = (sprache, p) => holen(`https://${sprache}.wikipedia.org/w/api.php?` + new URLSearchParams({ action: 'query', format: 'json', formatversion: 2, origin: '*', ...p }));
 const WIKI = {
   film: { en: 'film', de: 'Film', passt: /film|movie/i },
   serie: { en: 'television series', de: 'Fernsehserie', passt: /series|television|anime|sitcom|show/i },
@@ -116,14 +123,51 @@ const WIKI = {
   buch: { en: 'novel', de: 'Roman', passt: /novel|book|manga|comic|memoir|play|story|trilogy|literature|fairy tale|biography/i },
 };
 
+const WIKI_BILD = { prop: 'pageimages|description', piprop: 'thumbnail', pithumbsize: 330, pilicense: 'any', pilimit: 50 };
+const wikiPasst = (w, s) => !!s.thumbnail && w.passt.test(`${s.description || ''} ${s.title.match(/\(.*\)/) || ''}`);
+
+// Fragt bis zu 50 Seitentitel auf einmal ab und liefert zu jedem die Seite, auf der er landet.
+async function wikiSeiten(sprache, titel, p) {
+  const seiten = new Map();
+  for (let i = 0; i < titel.length; i += 50) {
+    const { query = {} } = await wiki(sprache, { titles: titel.slice(i, i + 50).join('|'), redirects: 1, ...p });
+    const weiter = new Map([...(query.normalized || []), ...(query.redirects || [])].map(x => [x.from, x.to]));
+    const nachTitel = new Map((query.pages || []).filter(s => !s.missing && !s.invalid).map(s => [s.title, s]));
+    for (const t of titel.slice(i, i + 50)) {
+      let ziel = t;
+      for (let n = 0; n < 4 && weiter.has(ziel); n++) ziel = weiter.get(ziel);
+      if (nachTitel.has(ziel)) seiten.set(t, nachTitel.get(ziel));
+    }
+  }
+  return seiten;
+}
+// Schlägt viele Titel gemeinsam nach, erst in der englischen Wikipedia, dann über die deutsche.
+// Das braucht für 25 Einträge zwei bis vier Anfragen statt bis zu 75.
+async function wikiNachschlagen(eintraege) {
+  const gefunden = new Map();
+  const namen = (e, sprache) => /[|#<>[\]{}]/.test(e.titel) ? [] : [`${e.titel} (${WIKI[e.art][sprache]})`, e.titel];
+  const alle = (liste, sprache) => [...new Set(liste.flatMap(e => namen(e, sprache)))];
+  const en = await wikiSeiten('en', alle(eintraege, 'en'), WIKI_BILD);
+  const merken = (e, seite) => { if (seite && !gefunden.has(e.id) && wikiPasst(WIKI[e.art], seite)) gefunden.set(e.id, seite.thumbnail.source.split('?')[0]); };
+  for (const e of eintraege) for (const n of namen(e, 'en')) merken(e, en.get(n));
+  const offen = eintraege.filter(e => !gefunden.has(e.id));
+  if (!offen.length) return gefunden;
+  const de = await wikiSeiten('de', alle(offen, 'de'), { prop: 'langlinks', lllang: 'en', lllimit: 'max' });
+  const englisch = n => de.get(n)?.langlinks?.[0]?.title;
+  const ziele = [...new Set(alle(offen, 'de').map(englisch).filter(Boolean))];
+  const uebersetzt = await wikiSeiten('en', ziele, WIKI_BILD);
+  for (const e of offen) for (const n of namen(e, 'de')) merken(e, uebersetzt.get(englisch(n)));
+  return gefunden;
+}
+
 // Poster und Cover gibt es fast nur in der englischen Wikipedia. Deutsche Titel
 // werden deshalb in der deutschen gesucht und über den Sprachlink übersetzt,
 // aber nur, wenn der Titel nicht schon in der englischen steht (spart Anfragen).
 async function wikiCover(kategorie, titel, gruendlich) {
-  const w = WIKI[kategorie], bild = { prop: 'pageimages|description', piprop: 'thumbnail', pithumbsize: 330, pilicense: 'any', pilimit: 50 };
+  const w = WIKI[kategorie], bild = WIKI_BILD;
   const nachRang = d => (d.query?.pages || []).sort((a, b) => a.index - b.index);
   const alsTreffer = (seiten, deutsch = new Map()) => seiten
-    .filter(s => s.thumbnail && w.passt.test(`${s.description || ''} ${s.title.match(/\(.*\)/) || ''}`))
+    .filter(s => wikiPasst(w, s))
     .map(s => ({ url: s.thumbnail.source.split('?')[0], namen: [s.title, deutsch.get(s.title)].filter(Boolean), info: s.description || '' }));
   const treffer = alsTreffer(nachRang(await wiki('en', { generator: 'search', gsrsearch: `${titel} ${w.en}`, gsrlimit: 10, ...bild })));
   if (!gruendlich && besterTreffer(titel, treffer)) return treffer;
@@ -163,7 +207,7 @@ async function coverSuche(kategorie, titel, gruendlich) {
 }
 
 const vereinfacht = t => t.replace(/\(.*?\)/g, ' ').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-// Automatisch nur übernehmen, was wirklich nach demselben Titel aussieht.
+// Sicherer Treffer: sieht nach demselben Titel aus.
 function besterTreffer(titel, treffer) {
   const t = vereinfacht(titel), worte = t.split(' ');
   if (!t) return null;
@@ -175,38 +219,97 @@ function besterTreffer(titel, treffer) {
 }
 
 const coverAn = () => { try { return localStorage.getItem(SCHLUESSEL + '-cover') !== 'aus'; } catch { return true; } };
-const vertagt = new Set(); // in dieser Sitzung fehlgeschlagen
-let sucht = false;
-async function coverNachholen() {
-  if (sucht || !coverAn() || navigator.onLine === false) return;
-  sucht = true;
-  let fehlversuche = 0;
-  const versuche = new Map();
-  while (fehlversuche < 6 && coverAn()) {
-    const e = daten.eintraege.find(x => x.bild === null && !vertagt.has(x.id));
-    if (!e) break;
-    const { id, titel, art: kategorie } = e;
-    const { treffer, fehler } = await coverSuche(kategorie, titel);
-    const gut = besterTreffer(titel, treffer), jetzt = daten.eintraege.find(x => x.id === id);
-    if (gut || !fehler) {
-      fehlversuche = 0;
-      if (jetzt && jetzt.bild === null && jetzt.titel === titel && jetzt.art === kategorie) {
-        jetzt.bild = gut ? gut.url : '';
-        if (!schreiben()) break;
-        coverZeigen(jetzt);
-      }
-    } else {
-      fehlversuche++;
-      versuche.set(id, (versuche.get(id) || 0) + 1);
-      // Nach drei Versuchen kommt erst der nächste Titel dran, diesen gibt es beim nächsten Öffnen.
-      if (!fehler.warten || versuche.get(id) > 2) vertagt.add(id);
-    }
-    // Rücksicht auf die Dienste: gemächlich fragen und Pausen einhalten, die sie verlangen.
-    await new Promise(r => setTimeout(r, !gut && fehler?.warten ? fehler.warten * 1000 : 1500));
-  }
-  sucht = false;
+// Gibt es keinen sicheren Treffer, zählt der ähnlichste, solange er wenigstens ein Drittel der Wörter teilt.
+const FUELLWORT = /^(der|die|das|des|dem|den|ein|eine|und|von|vom|the|a|an|of|and|in|im|to)$/;
+function aehnlichster(titel, treffer) {
+  const worte = t => { const alle = vereinfacht(t).split(' ').filter(Boolean), kern = alle.filter(w => !FUELLWORT.test(w)); return new Set(kern.length ? kern : alle); };
+  const zahlen = w => [...w].filter(x => /^\d+$/.test(x)).join();
+  const a = worte(titel);
+  const wert = name => {
+    const b = worte(name), gemeinsam = [...a].filter(w => b.has(w)).length;
+    return 2 * gemeinsam / (a.size + b.size || 1) * (zahlen(a) === zahlen(b) ? 1 : .6);
+  };
+  let bester = null, hoch = 1 / 3;
+  for (const t of treffer) { const w = Math.max(...t.namen.map(wert)); if (w > hoch) { hoch = w; bester = t; } }
+  return bester;
 }
-addEventListener('online', () => { vertagt.clear(); coverNachholen(); });
+
+// Jede Spur arbeitet für sich, damit eine Pause bei Wikipedia Serien und Bücher nicht aufhält.
+const SPUREN = [['film', 'spiel'], ['serie'], ['buch']];
+const laeuft = new Set(), nachgeschlagen = new Set();
+const wartet = new Map(); // id -> { ab, versuche } nach einem Fehler
+const ruhe = ms => new Promise(r => setTimeout(r, ms));
+const ohneSuche = () => daten.eintraege.filter(e => e.bild === null);
+function coverNachholen() {
+  if (!coverAn() || navigator.onLine === false) return;
+  for (const arten of SPUREN) if (!laeuft.has(arten)) {
+    laeuft.add(arten);
+    coverSpur(arten).catch(() => {}).finally(() => { laeuft.delete(arten); coverFortschritt(); });
+  }
+  coverFortschritt();
+}
+function coverSetzen({ id, titel, art: kategorie }, url) {
+  const e = daten.eintraege.find(x => x.id === id);
+  // Inzwischen von Hand gewählt, umbenannt oder gelöscht: nichts tun.
+  if (!e || e.bild !== null || e.titel !== titel || e.art !== kategorie) return;
+  e.bild = url;
+  if (schreiben()) coverZeigen(e);
+  coverFortschritt();
+}
+async function coverSpur(arten) {
+  let fehlversuche = 0;
+  while (fehlversuche < 6 && coverAn()) {
+    const offen = ohneSuche().filter(e => arten.includes(e.art) && (wartet.get(e.id)?.versuche || 0) < 4);
+    if (!offen.length) return;
+    // Filme und Spiele zuerst gesammelt nachschlagen, den Rest danach einzeln suchen.
+    const gruppe = arten.includes('film') ? offen.filter(e => !nachgeschlagen.has(e.id)).slice(0, 25).map(e => ({ ...e })) : [];
+    if (gruppe.length) {
+      try {
+        const gefunden = await wikiNachschlagen(gruppe);
+        for (const e of gruppe) { nachgeschlagen.add(e.id); if (gefunden.has(e.id)) coverSetzen(e, gefunden.get(e.id)); }
+        fehlversuche = 0;
+        await ruhe(1500);
+      } catch (f) {
+        if (!f.pause) fehlversuche++;
+        await ruhe((f.warten || 20) * 1000);
+      }
+      continue;
+    }
+    const ab = e => wartet.get(e.id)?.ab || 0;
+    const naechster = offen.reduce((a, b) => ab(b) < ab(a) ? b : a);
+    if (ab(naechster) > Date.now()) { await ruhe(ab(naechster) - Date.now()); continue; }
+    const e = { ...naechster };
+    const { treffer, fehler } = await coverSuche(e.art, e.titel);
+    const sicher = besterTreffer(e.titel, treffer);
+    if (sicher || !fehler) {
+      fehlversuche = 0;
+      coverSetzen(e, (sicher || aehnlichster(e.titel, treffer))?.url || '');
+    } else {
+      if (!fehler.pause) fehlversuche++;
+      wartet.set(e.id, { ab: Date.now() + (fehler.warten || 60) * 1000, versuche: (wartet.get(e.id)?.versuche || 0) + (fehler.pause ? 0 : 1) });
+    }
+    // Rücksicht auf die Dienste: gemächlich fragen.
+    await ruhe(1500);
+  }
+}
+function coverFortschritt() {
+  const n = ohneSuche().length;
+  $('coverOffen').hidden = !n || !coverAn();
+  $('coverOffen').textContent = `Noch ${n} Cover offen. ${laeuft.size ? 'Die Suche läuft, solange die App offen ist.' : 'Die Suche geht beim nächsten Öffnen weiter.'}`;
+}
+// Frühere Versionen haben bei unsicheren Treffern "ohne Cover" eingetragen. Diese einmal neu suchen.
+// Wer später selbst "Ohne Cover" gewählt hat, hat den Eintrag bearbeitet, der bleibt so.
+function coverNeuPruefen() {
+  const k = SCHLUESSEL + '-cover-stand';
+  try {
+    if (localStorage.getItem(k)) return;
+    for (const e of daten.eintraege) if (e.bild === '' && e.geaendert <= e.erstellt) e.bild = null;
+    if (schreiben()) localStorage.setItem(k, '15');
+  } catch {}
+}
+const coverWeiter = () => { wartet.clear(); coverNachholen(); };
+addEventListener('online', coverWeiter);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) coverWeiter(); });
 
 /* Eigene Fotos */
 const bilderDb = new Promise((ok, nein) => {
@@ -445,16 +548,14 @@ function zeichneRang() {
 }
 
 const rangName = () => `${rang === 'top' ? 'Top' : 'Flop'} 10 ${art === 'alle' ? 'gesamt' : ARTEN[art].viele} ${jahr}`;
-// Der Punkt verschwindet, sobald Backup offen war, und kommt erst nach 10 weiteren Änderungen oder 30 Tagen wieder.
-let gesehen = { stand: 0, am: 0 };
-try { gesehen = { ...gesehen, ...JSON.parse(localStorage.getItem('jahrestracker-gesehen')) }; } catch {}
+// Erinnert höchstens einmal im Monat. Der Punkt verschwindet, sobald Backup offen war.
+let erinnertAm = 0;
+try { erinnertAm = JSON.parse(localStorage.getItem('jahrestracker-gesehen'))?.am || 0; } catch {}
+const backupFaellig = () => daten.seitBackup > 0 && Date.now() - Math.max(daten.backupAm || 0, erinnertAm) > 30 * 864e5;
 function backupGesehen() {
-  gesehen = { stand: daten.seitBackup, am: Date.now() };
-  try { localStorage.setItem('jahrestracker-gesehen', JSON.stringify(gesehen)); } catch {}
-}
-function backupFaellig() {
-  const zuletzt = Math.max(daten.backupAm || 0, gesehen.am);
-  return daten.seitBackup - Math.min(gesehen.stand, daten.seitBackup) >= 10 || (daten.seitBackup > 0 && !!daten.backupAm && Date.now() - zuletzt > 30 * 864e5);
+  if (!backupFaellig()) return;
+  erinnertAm = Date.now();
+  try { localStorage.setItem('jahrestracker-gesehen', JSON.stringify({ am: erinnertAm })); } catch {}
 }
 
 function zeichneDaten() {
@@ -465,6 +566,7 @@ function zeichneDaten() {
       : 'Noch kein Backup gemacht.');
   $('sichern').disabled = !n;
   $('coverAuto').checked = coverAn();
+  coverFortschritt();
   $('installHinweis').hidden = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 }
 
@@ -932,6 +1034,7 @@ try {
     if (alt || daten.eintraege.length) melden(`Neue Version ${VERSION} ist da.${+alt < 10 && daten.eintraege.some(e => e.note10) ? ' Bewertungen gehen jetzt von 1 bis 5.' : ''}`);
   }
 } catch {}
+coverNeuPruefen();
 bilderLaden().catch(() => {}).then(coverNachholen);
 navigator.storage?.persist?.().catch(() => {});
 if ('serviceWorker' in navigator) {
