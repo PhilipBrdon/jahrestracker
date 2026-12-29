@@ -1,6 +1,6 @@
 'use strict';
 {
-const VERSION = 19; // immer zusammen mit CACHE in sw.js erhöhen
+const VERSION = 20; // immer zusammen mit CACHE in sw.js erhöhen
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
@@ -579,7 +579,8 @@ function zeichneDaten() {
 
 /* ---------- Statistik ---------- */
 
-// Für diese Jahre sind die Listen unvollständig, deshalb zählen sie nirgends mit.
+// Für diese Jahre sind die Listen unvollständig, deshalb zählen sie nicht mit.
+// Ausnahme sind Sternchen: Die gibt es für besondere Einträge, egal aus welchem Jahr.
 const OHNE_STATISTIK = [2025, 2026];
 let statistikJahr = null; // null: alle Jahre
 
@@ -590,14 +591,17 @@ const schnitt = liste => {
 
 function zeichneStatistik() {
   const zaehlt = daten.eintraege.filter(e => !OHNE_STATISTIK.includes(e.jahr));
-  const ausgelassen = daten.eintraege.length - zaehlt.length, sterneOhne = daten.eintraege.filter(e => e.stern).length - zaehlt.filter(e => e.stern).length;
+  const ausgelassen = daten.eintraege.length - zaehlt.length;
   const jahre = [...new Set(zaehlt.map(e => e.jahr))].sort((a, b) => b - a);
   if (!jahre.includes(statistikJahr)) statistikJahr = null;
   $('statistikJahr').hidden = !jahre.length;
   $('statistikJahr').innerHTML = '<option value="">Alle Jahre</option>' + jahre.map(j => `<option${j === statistikJahr ? ' selected' : ''}>${j}</option>`).join('');
-  const fuss = ausgelassen ? `<p class="leise">${anzahl(ausgelassen, 'Eintrag', 'Einträge')} aus ${OHNE_STATISTIK.join(' und ')} ${ausgelassen === 1 ? 'zählt' : 'zählen'} hier nicht mit, weil diese Jahre unvollständig sind.${sterneOhne ? ` Darunter ${sterneOhne === 1 ? 'ist' : 'sind'} ${sterneOhne} mit Sternchen.` : ''}</p>` : '';
+  const fuss = ausgelassen ? `<p class="leise">${anzahl(ausgelassen, 'Eintrag', 'Einträge')} aus ${OHNE_STATISTIK.join(' und ')} ${ausgelassen === 1 ? 'zählt' : 'zählen'} hier nicht mit, weil diese Jahre unvollständig sind.${!statistikJahr && daten.eintraege.some(e => e.stern && OHNE_STATISTIK.includes(e.jahr)) ? ' Nur ihre Sternchen sind dabei.' : ''}</p>` : '';
+  const sterne = daten.eintraege.filter(x => x.stern && (!statistikJahr || x.jahr === statistikJahr)).sort((a, b) => b.jahr - a.jahr || a.titel.localeCompare(b.titel, 'de'));
+  const sterneJeArt = Object.entries(ARTEN).map(([a, x]) => [sterne.filter(y => y.art === a).length, x]).filter(([n]) => n).map(([n, x]) => anzahl(n, x.name, x.viele)).join(', ');
+  const besondere = sterne.length ? `<h3>${STERN} ${sterne.length} mit Sternchen</h3><p>${sterneJeArt}</p><div class="coverstreifen">${sterne.map(x => `<button data-id="${esc(x.id)}">${coverHtml(x)}<small>${esc(x.titel)}${statistikJahr ? '' : `<br>${x.jahr}`}</small></button>`).join('')}</div>` : '';
   if (!zaehlt.length) {
-    $('statistik').innerHTML = `<p>Hier erscheint deine Auswertung, sobald du etwas für ${Math.max(2027, jetztJahr())} einträgst.</p><p>Auch frühere Jahre zählen mit, wenn du sie nachträgst.</p>${fuss}`;
+    $('statistik').innerHTML = `${besondere}<p>Hier erscheint deine Auswertung, sobald du etwas für ${Math.max(2027, jetztJahr())} einträgst.</p><p>Auch frühere Jahre zählen mit, wenn du sie nachträgst.</p>${fuss}`;
     return;
   }
   const e = statistikJahr ? zaehlt.filter(x => x.jahr === statistikJahr) : zaehlt;
@@ -605,9 +609,6 @@ function zeichneStatistik() {
   const jeArt = Object.keys(ARTEN).map(a => e.filter(x => x.art === a)), maxArt = Math.max(...jeArt.map(l => l.length));
   const jeNote = STUFEN.map(n => e.filter(x => x.note === n).length).reverse(), maxNote = Math.max(...jeNote);
   const offen = e.filter(x => !x.note).length;
-  const sterne = e.filter(x => x.stern).sort((a, b) => b.jahr - a.jahr || a.titel.localeCompare(b.titel, 'de'));
-  const sterneJeArt = Object.entries(ARTEN).map(([a, x]) => [sterne.filter(y => y.art === a).length, x]).filter(([n]) => n).map(([n, x]) => anzahl(n, x.name, x.viele)).join(', ');
-  const besondere = sterne.length ? `<h3>${STERN} ${sterne.length} mit Sternchen</h3><p>${sterneJeArt}</p><div class="coverstreifen">${sterne.map(x => `<button data-id="${esc(x.id)}">${coverHtml(x)}<small>${esc(x.titel)}${statistikJahr ? '' : `<br>${x.jahr}`}</small></button>`).join('')}</div>` : '';
   let verlauf;
   if (statistikJahr) {
     const monate = Array(12).fill(0);
