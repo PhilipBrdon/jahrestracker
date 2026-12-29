@@ -97,6 +97,7 @@ nav .plus{background:var(--ink);color:var(--bg);display:grid;place-items:center}
 .zahlen div{display:flex;flex-direction:column;justify-content:space-between;border-top:3px solid var(--ink);padding-top:8px}
 .zahlen dt{font-size:14px;color:var(--leise)}.zahlen dd{margin:0;font:700 48px/1 var(--schmal)}
 #statistik h3{margin:36px 0 12px}
+#statistik h3+p{margin:0}
 .balken{display:grid;gap:12px;margin:0;padding:0;list-style:none}
 .balken li{display:grid;grid-template-columns:76px 1fr 86px;gap:12px;align-items:center;min-height:28px}
 .balken li>span:first-child{font-weight:600}

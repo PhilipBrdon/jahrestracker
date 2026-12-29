@@ -1,6 +1,6 @@
 'use strict';
 {
-const VERSION = 18; // immer zusammen mit CACHE in sw.js erhöhen
+const VERSION = 19; // immer zusammen mit CACHE in sw.js erhöhen
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
@@ -590,12 +590,12 @@ const schnitt = liste => {
 
 function zeichneStatistik() {
   const zaehlt = daten.eintraege.filter(e => !OHNE_STATISTIK.includes(e.jahr));
-  const ausgelassen = daten.eintraege.length - zaehlt.length;
+  const ausgelassen = daten.eintraege.length - zaehlt.length, sterneOhne = daten.eintraege.filter(e => e.stern).length - zaehlt.filter(e => e.stern).length;
   const jahre = [...new Set(zaehlt.map(e => e.jahr))].sort((a, b) => b - a);
   if (!jahre.includes(statistikJahr)) statistikJahr = null;
   $('statistikJahr').hidden = !jahre.length;
   $('statistikJahr').innerHTML = '<option value="">Alle Jahre</option>' + jahre.map(j => `<option${j === statistikJahr ? ' selected' : ''}>${j}</option>`).join('');
-  const fuss = ausgelassen ? `<p class="leise">${anzahl(ausgelassen, 'Eintrag', 'Einträge')} aus ${OHNE_STATISTIK.join(' und ')} ${ausgelassen === 1 ? 'zählt' : 'zählen'} hier nicht mit, weil diese Jahre unvollständig sind.</p>` : '';
+  const fuss = ausgelassen ? `<p class="leise">${anzahl(ausgelassen, 'Eintrag', 'Einträge')} aus ${OHNE_STATISTIK.join(' und ')} ${ausgelassen === 1 ? 'zählt' : 'zählen'} hier nicht mit, weil diese Jahre unvollständig sind.${sterneOhne ? ` Darunter ${sterneOhne === 1 ? 'ist' : 'sind'} ${sterneOhne} mit Sternchen.` : ''}</p>` : '';
   if (!zaehlt.length) {
     $('statistik').innerHTML = `<p>Hier erscheint deine Auswertung, sobald du etwas für ${Math.max(2027, jetztJahr())} einträgst.</p><p>Auch frühere Jahre zählen mit, wenn du sie nachträgst.</p>${fuss}`;
     return;
@@ -605,6 +605,9 @@ function zeichneStatistik() {
   const jeArt = Object.keys(ARTEN).map(a => e.filter(x => x.art === a)), maxArt = Math.max(...jeArt.map(l => l.length));
   const jeNote = STUFEN.map(n => e.filter(x => x.note === n).length).reverse(), maxNote = Math.max(...jeNote);
   const offen = e.filter(x => !x.note).length;
+  const sterne = e.filter(x => x.stern).sort((a, b) => b.jahr - a.jahr || a.titel.localeCompare(b.titel, 'de'));
+  const sterneJeArt = Object.entries(ARTEN).map(([a, x]) => [sterne.filter(y => y.art === a).length, x]).filter(([n]) => n).map(([n, x]) => anzahl(n, x.name, x.viele)).join(', ');
+  const besondere = sterne.length ? `<h3>${STERN} ${sterne.length} mit Sternchen</h3><p>${sterneJeArt}</p><div class="coverstreifen">${sterne.map(x => `<button data-id="${esc(x.id)}">${coverHtml(x)}<small>${esc(x.titel)}${statistikJahr ? '' : `<br>${x.jahr}`}</small></button>`).join('')}</div>` : '';
   let verlauf;
   if (statistikJahr) {
     const monate = Array(12).fill(0);
@@ -618,6 +621,7 @@ function zeichneStatistik() {
   }
   $('statistik').innerHTML = `<dl class="zahlen"><div><dt>Einträge</dt><dd>${e.length}</dd></div>${maxNote ? `<div><dt>Ø Bewertung</dt><dd>${schnitt(e)}</dd></div><div><dt>Mit ${SKALA} bewertet</dt><dd>${jeNote[0]}</dd></div>` : ''}</dl>
     <h3>Nach Kategorie</h3><ul class="balken">${Object.entries(ARTEN).map(([a, x], i) => balken(x.viele, jeArt[i].length, maxArt, a, jeArt[i].some(y => y.note) ? `<small>Ø ${schnitt(jeArt[i])}</small>` : '')).join('')}</ul>
+    ${besondere}
     ${maxNote ? `<h3>Nach Bewertung</h3><ul class="balken">${jeNote.map((n, i) => balken(`${notenText(SKALA - i / 2)} von ${SKALA}`, n, maxNote)).join('')}</ul>` : ''}${offen ? `<p class="leise">${anzahl(offen, 'Eintrag', 'Einträge')} ohne Bewertung.</p>` : ''}
     ${verlauf}${fuss}`;
   $('statistik').querySelectorAll('.spur i').forEach((b, i) => { b.style.transformOrigin = 'left'; bewegen(b, { transform: 'scaleX(0)' }, { transform: 'none' }, 500, { delay: i * 25 }); });
@@ -639,6 +643,8 @@ function melden(text, zurueck) {
 let form = null; // { id, art, note, wann }
 
 const artKnoepfe = aktiv => Object.entries(ARTEN).map(([k, a]) => `<button type="button" role="radio" class="${k}" data-art="${k}" aria-checked="${k === aktiv}">${a.name}</button>`).join('');
+
+$('statistik').onclick = e => { const id = e.target.closest('[data-id]')?.dataset.id; if (id) bogenOeffnen(daten.eintraege.find(x => x.id === id)); };
 
 function bogenOeffnen(e) {
   form = e ? { id: e.id, art: e.art, note: e.note, stern: e.stern, wann: e.datum ? 'datum' : 'jahr', bild: e.bild, foto: null }
