@@ -1,6 +1,6 @@
 'use strict';
 {
-const VERSION = 17; // immer zusammen mit CACHE in sw.js erhöhen
+const VERSION = 18; // immer zusammen mit CACHE in sw.js erhöhen
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
@@ -369,6 +369,7 @@ function pruefen(roh) {
       note: alteSkala ? umrechnen(e.note) : gueltigeNote(e.note),
       note10: gueltig(alteSkala ? e.note : e.note10, 10), // ursprüngliche Bewertung vor der Umrechnung
       notiz: typeof e.notiz === 'string' ? e.notiz : '',
+      stern: e.stern === true,
       bild: e.bild === '' || e.bild === 'eigen' || COVER_QUELLEN.test(e.bild) ? e.bild : null,
       erstellt: Number(e.erstellt) || 0, geaendert: Number(e.geaendert) || 0,
     }];
@@ -440,6 +441,8 @@ const rangZurueck = () => { const k = rangKey(), alt = daten.raenge[k]; return (
 
 const datumText = e => e.datum ? new Date(e.datum + 'T12:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'long' }) : '';
 const zusatz = e => [art === 'alle' ? ARTEN[e.art].name : '', datumText(e), e.notiz].filter(Boolean).join(' · ');
+const STERN = '<svg class="stern" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.8 2.8 5.9 6.4.8-4.7 4.4 1.2 6.4-5.7-3.1-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>';
+const titelHtml = e => `<strong>${esc(e.titel)}${e.stern ? `&nbsp;${STERN}<span class="vorlesen">, mit Sternchen</span>` : ''}</strong>`;
 const noteHtml = e => e.note ? `<span class="note">${notenText(e.note)}</span>` : '<span class="note offen">offen</span>';
 
 const REITER = ['liste', 'rang', 'statistik', 'daten'];
@@ -504,22 +507,23 @@ function listeBauen() {
   const alle = imJahr(), q = $('suche').value.trim().toLocaleLowerCase('de'), s = $('sortierung').value;
   let treffer = alle.filter(e => !q || (e.titel + ' ' + e.notiz).toLocaleLowerCase('de').includes(q));
   if (s === 'offen') treffer = treffer.filter(e => !e.note);
+  if (s === 'stern') treffer = treffer.filter(e => e.stern);
   const titel = (a, b) => a.titel.localeCompare(b.titel, 'de');
   treffer.sort({
     datum: (a, b) => (b.datum || '').localeCompare(a.datum || '') || b.erstellt - a.erstellt,
     gut: (a, b) => (b.note || 0) - (a.note || 0) || titel(a, b),
     schlecht: (a, b) => (a.note || 11) - (b.note || 11) || titel(a, b),
-    titel, offen: titel,
+    titel, offen: titel, stern: titel,
   }[s]);
   document.querySelector('.werkzeug').hidden = !alle.length;
   if (treffer.length) {
-    $('liste').innerHTML = treffer.map(e => `<li><button class="zeile" data-id="${esc(e.id)}">${coverHtml(e)}<span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}</button></li>`).join('');
+    $('liste').innerHTML = treffer.map(e => `<li><button class="zeile" data-id="${esc(e.id)}">${coverHtml(e)}<span>${titelHtml(e)}<small>${esc(zusatz(e))}</small></span>${noteHtml(e)}</button></li>`).join('');
     return;
   }
   const was = art === 'alle' ? 'Einträge' : ARTEN[art].viele;
   const vorjahr = Math.max(...daten.eintraege.map(e => e.jahr).filter(j => j < jahr));
   $('liste').innerHTML = alle.length
-    ? `<li class="leer">${s === 'offen' && !q ? 'Alles bewertet.' : 'Nichts gefunden.'}</li>`
+    ? `<li class="leer">${s === 'offen' && !q ? 'Alles bewertet.' : s === 'stern' && !q ? 'Noch keine Sternchen vergeben. Tippe dafür auf einen Eintrag und dann auf „Sternchen“.' : 'Nichts gefunden.'}</li>`
     : `<li class="leer"><h2>Noch keine ${was} für ${jahr}</h2><p>Tippe unten auf +, um den ersten Eintrag anzulegen.</p><div class="knoepfe"><button data-sammeln>Mehrere nachtragen</button>${vorjahr > 0 ? `<button data-jahr="${vorjahr}">${vorjahr} ansehen</button>` : ''}</div></li>`;
 }
 
@@ -536,7 +540,7 @@ function zeichneRang() {
       : 'Zieh am Griff ≡, um die Reihenfolge zu ändern.' + (neue ? ` Seit der letzten Änderung ${neue === 1 ? 'kam 1 Eintrag' : `kamen ${neue} Einträge`} dazu.` : ''))
     : !bewertet ? 'Sobald du Einträge bewertest, entsteht hier eine Liste.'
     : (bewertet < 2 * PLAETZE ? `Ab ${2 * PLAETZE} bewerteten Einträgen sind Top und Flop voll, bisher sind es ${bewertet}. ` : '') + 'Bei gleicher Bewertung gilt das Alphabet.';
-  gleiten($('rangliste'), () => { $('rangliste').innerHTML = liste.map((e, i) => `<li data-id="${esc(e.id)}"><span class="rangbild">${coverHtml(e)}<span class="platz ${e.art}">${i + 1}</span></span><span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}${eigen ? `<span class="aktion"><button data-weg aria-label="${esc(e.titel)} entfernen">×</button><button class="griff" aria-label="${esc(e.titel)} verschieben, Pfeiltasten hoch und runter">≡</button></span>` : ''}</li>`).join(''); }, still);
+  gleiten($('rangliste'), () => { $('rangliste').innerHTML = liste.map((e, i) => `<li data-id="${esc(e.id)}"><span class="rangbild">${coverHtml(e)}<span class="platz ${e.art}">${i + 1}</span></span><span>${titelHtml(e)}<small>${esc(zusatz(e))}</small></span>${noteHtml(e)}${eigen ? `<span class="aktion"><button data-weg aria-label="${esc(e.titel)} entfernen">×</button><button class="griff" aria-label="${esc(e.titel)} verschieben, Pfeiltasten hoch und runter">≡</button></span>` : ''}</li>`).join(''); }, still);
   $('rangStart').hidden = !eigen || da || !alle.length;
   $('ausBewertung').hidden = !bewertet;
   $('rangTeilen').hidden = !liste.length;
@@ -547,7 +551,7 @@ function zeichneRang() {
   const rest = alle.filter(e => !drin.has(e.id)).sort((a, b) => (rang === 'top' ? (b.note || 0) - (a.note || 0) : (a.note || 11) - (b.note || 11)) || a.titel.localeCompare(b.titel, 'de'));
   $('kandidatenTitel').textContent = liste.length >= PLAETZE ? 'Alle 10 Plätze sind belegt' : `Antippen für Platz ${liste.length + 1}`;
   gleiten($('kandidaten'), () => { $('kandidaten').innerHTML = liste.length >= PLAETZE ? '<li class="leer">Entferne einen Titel mit ×, um einen anderen aufzunehmen.</li>'
-    : rest.map(e => `<li><button class="zeile" data-dazu="${esc(e.id)}">${coverHtml(e)}<span><strong>${esc(e.titel)}</strong><small>${esc(zusatz(e))}</small></span>${noteHtml(e)}</button></li>`).join('') || '<li class="leer">Keine weiteren Einträge.</li>'; }, still);
+    : rest.map(e => `<li><button class="zeile" data-dazu="${esc(e.id)}">${coverHtml(e)}<span>${titelHtml(e)}<small>${esc(zusatz(e))}</small></span>${noteHtml(e)}</button></li>`).join('') || '<li class="leer">Keine weiteren Einträge.</li>'; }, still);
 }
 
 const rangName = () => `${rang === 'top' ? 'Top' : 'Flop'} 10 ${art === 'alle' ? 'gesamt' : ARTEN[art].viele} ${jahr}`;
@@ -637,8 +641,8 @@ let form = null; // { id, art, note, wann }
 const artKnoepfe = aktiv => Object.entries(ARTEN).map(([k, a]) => `<button type="button" role="radio" class="${k}" data-art="${k}" aria-checked="${k === aktiv}">${a.name}</button>`).join('');
 
 function bogenOeffnen(e) {
-  form = e ? { id: e.id, art: e.art, note: e.note, wann: e.datum ? 'datum' : 'jahr', bild: e.bild, foto: null }
-    : { id: null, art: art === 'alle' ? 'film' : art, note: null, bild: null, foto: null, wann: jahr === jetztJahr() ? 'heute' : 'jahr' };
+  form = e ? { id: e.id, art: e.art, note: e.note, stern: e.stern, wann: e.datum ? 'datum' : 'jahr', bild: e.bild, foto: null }
+    : { id: null, art: art === 'alle' ? 'film' : art, note: null, stern: false, bild: null, foto: null, wann: jahr === jetztJahr() ? 'heute' : 'jahr' };
   $('titel').value = e?.titel || '';
   $('notiz').value = e?.notiz || '';
   $('datum').value = e?.datum || (jahr === jetztJahr() ? heute() : `${jahr}-12-31`);
@@ -655,6 +659,7 @@ function bogenOeffnen(e) {
 function bogenZeichnen() {
   $('arten').innerHTML = artKnoepfe(form.art);
   $('wannLabel').textContent = ARTEN[form.art].wann;
+  $('stern').setAttribute('aria-pressed', !!form.stern);
   $('noten').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.note === form.note));
   markieren($('wann'), b => b.dataset.wann === form.wann);
   $('datum').hidden = form.wann !== 'datum';
@@ -722,7 +727,7 @@ async function bogenSpeichern(weiter) {
   if (form.wann === 'datum' && !datum || !Number.isInteger(j) || j < 1900 || j > 2100) {
     hinweis(form.wann === 'datum' ? 'Bitte ein gültiges Datum wählen.' : 'Bitte ein Jahr zwischen 1900 und 2100 eingeben.', true); return;
   }
-  const werte = { art: form.art, titel, note: form.note, datum, jahr: j, notiz: $('notiz').value.trim(), geaendert: Date.now() };
+  const werte = { art: form.art, titel, note: form.note, stern: !!form.stern, datum, jahr: j, notiz: $('notiz').value.trim(), geaendert: Date.now() };
   const id = form.id || neueId(), vorher = daten.eintraege.find(e => e.id === form.id);
   // Neuer Titel, neues Cover, außer es wurde selbst ausgesucht.
   werte.bild = form.bildGewaehlt ? form.bild
@@ -737,7 +742,7 @@ async function bogenSpeichern(weiter) {
   });
   if (!ok) return;
   if (weiter) {
-    form.note = null; form.bild = null; coverZuruecksetzen(); $('titel').value = ''; $('notiz').value = '';
+    form.note = null; form.stern = false; form.bild = null; coverZuruecksetzen(); $('titel').value = ''; $('notiz').value = '';
     bogenZeichnen(); hinweis(`„${titel}“ gespeichert.`); $('titel').focus();
   } else {
     zu($('bogen'));
@@ -746,6 +751,11 @@ async function bogenSpeichern(weiter) {
 }
 
 $('arten').onclick = e => { const a = e.target.dataset.art; if (a) { form.art = a; bogenZeichnen(); } };
+$('stern').innerHTML = `${STERN}<span>Sternchen</span>`;
+$('stern').onclick = () => {
+  form.stern = !form.stern; bogenZeichnen();
+  if (form.stern) bewegen($('stern').firstElementChild, { transform: 'scale(.4) rotate(-72deg)' }, { transform: 'none' }, 480, { easing: FEDER });
+};
 $('noten').onclick = e => { const n = +e.target.dataset.note; if (n) { form.note = form.note === n ? null : n; bogenZeichnen(); if (form.note) bewegen(e.target, { transform: 'scale(.85)' }, { transform: 'none' }, 380, { easing: FEDER }); } };
 $('wann').onclick = e => { const w = e.target.dataset.wann; if (w) { form.wann = w; bogenZeichnen(); } };
 $('titel').oninput = doppeltPruefen;
@@ -838,7 +848,7 @@ $('sammelformular').onsubmit = e => {
     return;
   }
   const t = Date.now();
-  const neu = Object.keys(ARTEN).flatMap(a => gefuellt(a).map(z => ({ id: neueId(), art: a, titel: z.titel.trim(), note: z.note, note10: null, bild: null, datum: null, jahr, notiz: '', geaendert: t })))
+  const neu = Object.keys(ARTEN).flatMap(a => gefuellt(a).map(z => ({ id: neueId(), art: a, titel: z.titel.trim(), note: z.note, note10: null, stern: false, bild: null, datum: null, jahr, notiz: '', geaendert: t })))
     .map((x, i) => ({ ...x, erstellt: t + i }));
   if (!neu.length) return;
   if (!aendern(() => { daten.eintraege.push(...neu); ansicht = 'liste'; if (art !== 'alle' && neu.some(x => x.art !== art)) art = 'alle'; }, neu.length)) return;
@@ -965,7 +975,7 @@ $('rangWeg').onclick = () => {
 };
 $('kandidaten').onclick = e => { const id = e.target.closest('button')?.dataset.dazu; if (id) rangSetzen([...rangliste().map(x => x.id), id]); };
 $('rangTeilen').onclick = async () => {
-  const text = [rangName(), ...rangliste().map((e, i) => `${i + 1}. ${e.titel}${e.note ? ` (${notenText(e.note)}/${SKALA})` : ''}`)].join('\n');
+  const text = [rangName(), ...rangliste().map((e, i) => `${i + 1}. ${e.titel}${e.stern ? ' ★' : ''}${e.note ? ` (${notenText(e.note)}/${SKALA})` : ''}`)].join('\n');
   try {
     if (navigator.share) await navigator.share({ text });
     else { await navigator.clipboard.writeText(text); melden('Liste kopiert.'); }

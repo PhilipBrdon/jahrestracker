@@ -36,6 +36,7 @@
         <option value="gut">Beste</option>
         <option value="schlecht">Schlechteste</option>
         <option value="titel">A bis Z</option>
+        <option value="stern">Mit Sternchen</option>
         <option value="offen">Ohne Bewertung</option>
       </select>
     </div>
@@ -113,7 +114,7 @@
     <label for="titel">Titel</label>
     <input id="titel" autocomplete="off" autocapitalize="sentences" maxlength="200" enterkeyhint="done">
     <p id="titelHinweis" class="hinweis" role="status"></p>
-    <span class="label" id="bewLabel">Bewertung</span>
+    <div class="bewkopf"><span class="label" id="bewLabel">Bewertung</span><button type="button" id="stern" aria-pressed="false"></button></div>
     <div class="noten" id="noten" role="group" aria-labelledby="bewLabel"></div>
     <span class="label" id="wannLabel"></span>
     <div class="umschalter" id="wann" role="group" aria-labelledby="wannLabel">

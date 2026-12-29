@@ -1,11 +1,11 @@
 @font-face{font-family:"Barlow Condensed";font-weight:700;src:url(../schrift.woff2) format("woff2");font-display:swap}
 :root{color-scheme:light dark;--bg:#fff;--ink:#17151c;--leise:#5f5b68;--linie:#dcd9e0;--feld:#f1eff3;
-  --film:#a34e58;--serie:#4a766c;--spiel:#50679a;--buch:#8c6a34;--fehler:#b3142b;
+  --film:#a34e58;--serie:#4a766c;--spiel:#50679a;--buch:#8c6a34;--fehler:#b3142b;--stern:#b98a2c;
   /* iOS zeichnet unter der Statusleiste noch einen Unschärfestreifen, deshalb dort etwas mehr Abstand. */
   --sanft:cubic-bezier(.2,.8,.2,1);--feder:cubic-bezier(.3,1.35,.5,1);
   --oben:0px;--unten:env(safe-area-inset-bottom,0px);--rand:max(16px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));
   --schmal:"Barlow Condensed","Arial Narrow",sans-serif}
-@media(prefers-color-scheme:dark){:root{--bg:#15131a;--ink:#f6f4f8;--leise:#aca7b6;--linie:#3a3644;--feld:#26232e;--fehler:#ff8494}}
+@media(prefers-color-scheme:dark){:root{--bg:#15131a;--ink:#f6f4f8;--leise:#aca7b6;--linie:#3a3644;--feld:#26232e;--fehler:#ff8494;--stern:#dcb55f}}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
@@ -116,6 +116,14 @@ label,.label{display:block;font-weight:600;margin:16px 0 6px}
 .arten{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .arten button{padding:0 2px;font-size:15px;white-space:nowrap;min-height:48px;border:0;border-radius:8px;font-weight:600}
 .arten button[aria-checked=false]{background:var(--feld);color:var(--ink)}
+.stern{width:.95em;height:.95em;vertical-align:-.1em;fill:var(--stern);stroke:var(--stern);stroke-width:2;stroke-linejoin:round}
+.vorlesen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.bewkopf{display:flex;justify-content:space-between;align-items:center;margin:10px 0 2px}
+.bewkopf .label{margin:0}
+#stern{display:flex;align-items:center;gap:7px;min-height:44px;margin-right:-6px;padding:0 6px;border:0;background:none;font-weight:600;color:var(--leise)}
+#stern .stern{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8}
+#stern[aria-pressed=true]{color:var(--ink)}
+#stern[aria-pressed=true] .stern{fill:var(--stern);stroke:var(--stern)}
 /* Eine durchgehende Leiste, die halben Stufen kleiner zwischen den ganzen */
 .noten{display:grid;grid-template-columns:repeat(9,1fr);padding:4px;border-radius:8px;background:var(--feld)}
 .noten button{min-height:48px;padding:0;border:0;border-radius:6px;background:none;font:700 26px/1 var(--schmal)}
