@@ -108,6 +108,12 @@ nav .plus{background:var(--ink);color:var(--bg);display:grid;place-items:center}
 .monate b{font-weight:600}.monate span{color:var(--leise);border-top:1px solid var(--linie);padding-top:2px}
 .monate div{display:flex;align-items:flex-end}.monate i{display:block;width:100%;max-width:24px;margin:auto auto 0;border-radius:4px 4px 0 0;background:var(--ink)}
 dialog{width:100%;max-width:600px;max-height:92dvh;margin:auto auto 0;border:0;border-radius:18px 18px 0 0;background:var(--bg);color:var(--ink);padding:18px var(--rand) calc(12px + var(--unten));overflow-y:auto;overscroll-behavior:contain}
+.tastatur dialog{position:fixed;inset:calc(var(--sicht-oben) + var(--oben)) 0 auto;height:calc(var(--sicht-hoehe) - var(--oben));max-height:none;margin:0 auto;padding-bottom:12px}
+#vorschlaege{list-style:none;margin:6px 0 0;padding:0 12px;border-radius:8px;background:var(--feld)}
+#vorschlaege li+li{border-top:1px solid var(--linie)}
+#vorschlaege button{width:100%;min-height:48px;padding:7px 0;border:0;background:none;text-align:left;line-height:1.25}
+#vorschlaege strong,#vorschlaege small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#vorschlaege small{font-size:14px;color:var(--leise)}
 dialog::backdrop{background:#0009;animation:einblenden .3s;transition:opacity .22s}
 dialog.geht{pointer-events:none}dialog.geht::backdrop{opacity:0}
 @keyframes einblenden{from{opacity:0}}

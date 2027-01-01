@@ -1,6 +1,6 @@
 'use strict';
 {
-const VERSION = 20; // immer zusammen mit CACHE in sw.js erhöhen
+const VERSION = 21; // immer zusammen mit CACHE in sw.js erhöhen
 const SCHLUESSEL = 'jahrestracker';
 const ARTEN = {
   film: { name: 'Film', viele: 'Filme', wann: 'Gesehen' },
@@ -57,12 +57,34 @@ function gleiten(liste, zeichneNeu, still) {
   }
 }
 
-function auf(d) {
+// Mit "fuer" bekommt ein Feld sofort die Tastatur. Der Bogen gleitet dann nicht herein: iOS misst beim
+// Fokussieren, wo das Feld gerade ist, und schöbe den Bogen sonst nach oben aus dem Bild.
+function auf(d, fuer) {
   d.schliesst?.cancel();
   d.classList.remove('geht');
   d.showModal();
-  bewegen(d, { transform: 'translateY(100%)' }, { transform: 'none' }, 380);
+  d.scrollTop = 0;
+  if (fuer) { fuer.focus({ preventScroll: true }); bewegen(d, { opacity: 0 }, { opacity: 1 }, 200); }
+  else bewegen(d, { transform: 'translateY(100%)' }, { transform: 'none' }, 380);
 }
+// Solange die Tastatur offen ist, füllt ein Bogen genau den sichtbaren Rest darüber.
+function tastaturPruefen() {
+  const sicht = visualViewport, hoehe = document.documentElement.clientHeight;
+  const offen = !!sicht && sicht.scale < 1.05 && hoehe - sicht.height > 120;
+  const neu = offen !== document.documentElement.classList.contains('tastatur');
+  document.documentElement.classList.toggle('tastatur', offen);
+  if (!offen) return;
+  document.documentElement.style.setProperty('--sicht-oben', sicht.offsetTop + 'px');
+  document.documentElement.style.setProperty('--sicht-hoehe', sicht.height + 'px');
+  const feld = document.activeElement, d = feld?.closest?.('dialog[open]');
+  if (!neu || !d) return;
+  if (feld.id === 'titel') { d.scrollTop = 0; return; }
+  const f = feld.getBoundingClientRect(), b = d.getBoundingClientRect();
+  if (f.bottom > b.bottom - 12) d.scrollTop += f.bottom - b.bottom + 12;
+  else if (f.top < b.top + 12) d.scrollTop -= b.top + 12 - f.top;
+}
+self.visualViewport?.addEventListener('resize', tastaturPruefen);
+self.visualViewport?.addEventListener('scroll', tastaturPruefen);
 function zu(d) {
   if (!d.open || d.classList.contains('geht')) return;
   const a = bewegen(d, { transform: 'none' }, { transform: 'translateY(100%)' }, 220, { easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
@@ -313,6 +335,35 @@ function coverNeuPruefen() {
 const coverWeiter = () => { wartet.clear(); coverNachholen(); };
 addEventListener('online', coverWeiter);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) coverWeiter(); });
+
+/* ---------- Vorschläge beim Tippen ---------- */
+
+const vorschlaegeAn = () => { try { return localStorage.getItem(SCHLUESSEL + '-vorschlaege') !== 'aus'; } catch { return true; } };
+// Woran die Kurzbeschreibung der deutschen Wikipedia ("Film von Ridley Scott (1979)") die Kategorie verrät.
+// "film\b" lässt Filmregisseure, Filmfestivals und Filmreihen draußen.
+const VORSCHLAG_PASST = {
+  film: t => /film\b|movie|film(komödie|drama|biogra|epos|musical)|kriminalfilm|tatort/i.test(t),
+  serie: t => /serie\b|sitcom|anime|sendung\b|show\b/i.test(t),
+  spiel: t => /(computer|video|online|rollen|handy|strategie|action|renn|aufbau|brett)-?spiel/i.test(t),
+  buch: t => /roman\b|buch\b|novelle|erzählung|drama\b|theaterstück|comic|manga|sachbuch|tragödie|komödie|trilogie|werk von|stück von/i.test(t) && !/film|serie/i.test(t),
+};
+async function wikiVorschlaege(kategorie, text) {
+  const fest = { prop: 'description|langlinks', lllang: 'en', lllimit: 'max', redirects: 1 };
+  const lesen = d => (d.query?.pages || []).sort((a, b) => a.index - b.index)
+    .filter(s => VORSCHLAG_PASST[kategorie](`${s.description || ''} ${s.title.match(/\(.*\)/) || ''}`))
+    .map(s => ({ titel: s.title.replace(/\s*\([^)]*\)$/, ''), info: s.description || '', englisch: s.langlinks?.[0]?.title }));
+  const liste = lesen(await wiki('de', { generator: 'prefixsearch', gpssearch: text, gpslimit: 30, ...fest }));
+  if (liste.length >= 3 || text.length < 4) return liste;
+  // Wenig gefunden: auch Titel, in denen das Getippte weiter hinten steht.
+  const worte = vereinfacht(text).split(' ');
+  const passt = t => { const w = vereinfacht(t).split(' '); return worte.every(x => w.some(y => y.startsWith(x))); };
+  try { return [...liste, ...lesen(await wiki('de', { generator: 'search', gsrsearch: `${text} ${WIKI[kategorie].de}`, gsrlimit: 15, ...fest })).filter(v => passt(v.titel))]; }
+  catch { return liste; }
+}
+const WEITERE_VORSCHLAEGE = {
+  serie: async text => (await serienCover(text)).map(t => ({ titel: t.namen[0], info: ['Serie', t.info].filter(Boolean).join(', '), cover: t.url })),
+  buch: async text => (await buchCover(text)).map(t => ({ titel: t.namen[0], info: t.info, cover: t.url })),
+};
 
 /* Eigene Fotos */
 const bilderDb = new Promise((ok, nein) => {
@@ -654,13 +705,12 @@ function bogenOeffnen(e) {
   $('notiz').value = e?.notiz || '';
   $('datum').value = e?.datum || (jahr === jetztJahr() ? heute() : `${jahr}-12-31`);
   $('nurJahr').value = e?.jahr || jahr;
-  coverZuruecksetzen();
+  coverZuruecksetzen(); vorschlaegeWeg();
   $('bogenTitel').textContent = e ? 'Eintrag ändern' : 'Neuer Eintrag';
   $('naechster').hidden = !!e; $('loeschen').hidden = !e;
   $('noten').innerHTML = STUFEN.map(n => `<button type="button"${n % 1 ? ' class="halb"' : ''} data-note="${n}">${notenText(n)}</button>`).join('');
   bogenZeichnen();
-  auf($('bogen'));
-  if (!e) $('titel').focus();
+  auf($('bogen'), e ? null : $('titel'));
 }
 
 function bogenZeichnen() {
@@ -727,6 +777,7 @@ $('coverDatei').onchange = async e => {
 };
 
 async function bogenSpeichern(weiter) {
+  vorschlaegeWeg();
   const titel = $('titel').value.trim();
   if (!titel) { hinweis('Bitte einen Titel eingeben.', true); $('titel').focus(); return; }
   const datum = form.wann === 'heute' ? heute() : form.wann === 'datum' ? $('datum').value : null;
@@ -750,14 +801,14 @@ async function bogenSpeichern(weiter) {
   if (!ok) return;
   if (weiter) {
     form.note = null; form.stern = false; form.bild = null; coverZuruecksetzen(); $('titel').value = ''; $('notiz').value = '';
-    bogenZeichnen(); hinweis(`„${titel}“ gespeichert.`); $('titel').focus();
+    bogenZeichnen(); hinweis(`„${titel}“ gespeichert.`); $('bogen').scrollTop = 0; $('titel').focus({ preventScroll: true });
   } else {
     zu($('bogen'));
     melden(j === jahr ? 'Gespeichert.' : `Unter ${j} gespeichert.`);
   }
 }
 
-$('arten').onclick = e => { const a = e.target.dataset.art; if (a) { form.art = a; bogenZeichnen(); } };
+$('arten').onclick = e => { const a = e.target.dataset.art; if (a && a !== form.art) { form.art = a; bogenZeichnen(); const offen = !$('vorschlaege').hidden || document.activeElement === $('titel'); vorschlaege = []; if (offen) vorschlaegeSuchen(); } };
 $('stern').innerHTML = `${STERN}<span>Sternchen</span>`;
 $('stern').onclick = () => {
   form.stern = !form.stern; bogenZeichnen();
@@ -765,7 +816,54 @@ $('stern').onclick = () => {
 };
 $('noten').onclick = e => { const n = +e.target.dataset.note; if (n) { form.note = form.note === n ? null : n; bogenZeichnen(); if (form.note) bewegen(e.target, { transform: 'scale(.85)' }, { transform: 'none' }, 380, { easing: FEDER }); } };
 $('wann').onclick = e => { const w = e.target.dataset.wann; if (w) { form.wann = w; bogenZeichnen(); } };
-$('titel').oninput = doppeltPruefen;
+let vorschlagTimer, vorschlagNr = 0, vorschlaege = [];
+function vorschlaegeWeg() { clearTimeout(vorschlagTimer); vorschlagNr++; vorschlaege = []; $('vorschlaege').hidden = true; $('vorschlaege').innerHTML = ''; }
+function vorschlaegeZeigen(liste) {
+  const da = new Set();
+  vorschlaege = liste.filter(v => { const k = vereinfacht(v.titel); return k && !da.has(k) && da.add(k); }).slice(0, 5);
+  $('vorschlaege').hidden = !vorschlaege.length;
+  $('vorschlaege').innerHTML = vorschlaege.map((v, i) => `<li><button type="button" data-vorschlag="${i}"><strong>${esc(v.titel)}</strong>${v.info ? `<small>${esc(v.info)}</small>` : ''}</button></li>`).join('');
+}
+function vorschlaegeSuchen() {
+  clearTimeout(vorschlagTimer);
+  const nr = ++vorschlagNr, text = $('titel').value.trim(), kategorie = form.art;
+  if (!vorschlaegeAn() || vereinfacht(text).length < 2) { vorschlaegeWeg(); return; }
+  // Eigene Einträge sofort, das Übrige nach einer kurzen Tipppause.
+  const t = vereinfacht(text);
+  const eigene = daten.eintraege.filter(e => e.id !== form.id && e.art === kategorie && vereinfacht(e.titel).startsWith(t) && vereinfacht(e.titel) !== t)
+    .sort((a, b) => b.jahr - a.jahr).slice(0, 2).map(e => ({ titel: e.titel, info: `Schon ${e.jahr} eingetragen` }));
+  // Bis neue da sind, bleiben die alten stehen, soweit sie noch passen. So flackert nichts.
+  vorschlaegeZeigen([...eigene, ...vorschlaege.filter(v => !/^Schon /.test(v.info) && vereinfacht(v.titel).includes(t))]);
+  if (navigator.onLine === false) return;
+  vorschlagTimer = setTimeout(async () => {
+    const ergebnis = [[], []];
+    const zeigen = () => { if (nr === vorschlagNr && form.art === kategorie) vorschlaegeZeigen([...eigene, ...ergebnis.flat()]); };
+    await Promise.all([wikiVorschlaege, WEITERE_VORSCHLAEGE[kategorie] && ((_, x) => WEITERE_VORSCHLAEGE[kategorie](x))].map(async (quelle, i) => {
+      if (!quelle) return;
+      try { ergebnis[i] = await quelle(kategorie, text); } catch { return; } // Ohne Netz oder bei Überlastung tippt man eben selbst.
+      if (ergebnis[i].length) zeigen();
+    }));
+    zeigen();
+  }, 350);
+}
+async function vorschlagNehmen(v) {
+  const f = form;
+  $('titel').value = v.titel;
+  vorschlaegeWeg(); doppeltPruefen();
+  $('titel').blur();
+  if (form.bildGewaehlt || form.bild || !coverAn()) return;
+  // Der Vorschlag nennt das genaue Werk, also auch gleich dessen Cover nehmen.
+  let url = v.cover;
+  if (!url && v.englisch) {
+    try { const s = (await wikiSeiten('en', [v.englisch], WIKI_BILD)).get(v.englisch); url = s?.thumbnail?.source.split('?')[0]; } catch {}
+  }
+  if (COVER_QUELLEN.test(url) && form === f && !f.bildGewaehlt && !f.bild && $('titel').value === v.titel) coverWaehlen(url);
+}
+$('vorschlaege').onclick = e => { const b = e.target.closest('[data-vorschlag]'); if (b) vorschlagNehmen(vorschlaege[b.dataset.vorschlag]); };
+$('formular').addEventListener('click', e => { if (e.target.id !== 'titel' && !e.target.closest('#vorschlaege, #arten')) vorschlaegeWeg(); }, true);
+$('titel').oninput = () => { doppeltPruefen(); vorschlaegeSuchen(); };
+$('vorschlaegeAn').checked = vorschlaegeAn();
+$('vorschlaegeAn').onchange = e => { try { localStorage.setItem(SCHLUESSEL + '-vorschlaege', e.target.checked ? 'an' : 'aus'); } catch {} };
 $('formular').onsubmit = e => { e.preventDefault(); bogenSpeichern(false); };
 $('naechster').onclick = () => bogenSpeichern(true);
 $('loeschen').onclick = () => {

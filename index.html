@@ -86,9 +86,10 @@
     <h2>Viele auf einmal nachtragen</h2>
     <p>Fülle eine Tabelle mit Titel und Bewertung aus und speichere alles zusammen.</p>
     <div class="knoepfe"><button id="sammelnOeffnen">Tabelle öffnen</button></div>
-    <h2>Cover</h2>
+    <h2>Cover und Vorschläge</h2>
     <label class="schalter"><input id="coverAuto" type="checkbox"><span>Cover automatisch auswählen</span></label>
     <p id="coverOffen" hidden></p>
+    <label class="schalter"><input id="vorschlaegeAn" type="checkbox"><span>Titel beim Tippen vorschlagen</span></label>
     <p class="leise">Dafür schickt die App die Titel an <a href="https://www.wikipedia.org">Wikipedia</a>, <a href="https://www.tvmaze.com">TVmaze</a> und <a href="https://openlibrary.org">Open Library</a>. Bewertungen und Notizen bleiben auf deinem Gerät.</p>
     <div id="installHinweis">
       <h2>Auf den Home-Bildschirm</h2>
@@ -113,6 +114,7 @@
     <div class="arten" id="arten" role="radiogroup" aria-label="Kategorie"></div>
     <label for="titel">Titel</label>
     <input id="titel" autocomplete="off" autocapitalize="sentences" maxlength="200" enterkeyhint="done">
+    <ul id="vorschlaege" aria-label="Vorschläge" hidden></ul>
     <p id="titelHinweis" class="hinweis" role="status"></p>
     <div class="bewkopf"><span class="label" id="bewLabel">Bewertung</span><button type="button" id="stern" aria-pressed="false"></button></div>
     <div class="noten" id="noten" role="group" aria-labelledby="bewLabel"></div>
